@@ -50,7 +50,7 @@ label.f{display:block;margin:10px 0 4px;color:var(--dim);font-size:14px}
 <script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/addons/"}}</script>
 </head>
 <body>
-<header><h1>QR AR</h1><a href="../">Ir al detector de objetos</a></header>
+<header><h1>QR AR</h1><a href="../">Ir al detector de objetos</a><small style="color:var(--dim);margin-left:auto">versión 4</small></header>
 <main>
 <nav><button id="tabScan" class="on">Escanear</button><button id="tabLib">Mis contenidos</button></nav>
 
@@ -216,7 +216,7 @@ $('items').onclick=async e=>{
 const note=t=>{$('note').textContent=t;$('note').hidden=!t;if(t)$('note').scrollIntoView({behavior:'smooth',block:'center'})};
 $('ghsave').onclick=async()=>{
   const t=$('ghtok').value.trim();if(!t)return;try{localStorage.setItem('qrar-gh',t)}catch(e){}
-  try{const r=await gh('');if(!r||!r.permissions?.push)throw new Error('el token no tiene permiso de escritura en '+GH.repo);$('ghtok').value='';note('GitHub conectado.')}
+  try{const r=await gh('');if(!r)throw new Error('el token no tiene acceso al repositorio '+GH.repo);if(r.permissions&&r.permissions.push===false)throw new Error('el token no tiene permiso de escritura');$('ghtok').value='';note('GitHub conectado.')}
   catch(e){try{localStorage.removeItem('qrar-gh')}catch(_){}note('No funcionó: '+e.message)}
   renderList();
 };
