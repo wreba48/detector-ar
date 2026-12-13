@@ -50,7 +50,7 @@ label.f{display:block;margin:10px 0 4px;color:var(--dim);font-size:14px}
 <script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/addons/"}}</script>
 </head>
 <body>
-<header><h1>QR AR</h1><a href="../" id="dlink">Ir al detector de objetos</a><small style="color:var(--dim);margin-left:auto">versión 5</small></header>
+<header><h1>QR AR</h1><a href="../" id="dlink">Ir al detector de objetos</a><small style="color:var(--dim);margin-left:auto">versión 6</small></header>
 <main>
 <nav id="nav" hidden><button id="tabScan" class="on">Escanear</button><button id="tabLib">Mis contenidos</button></nav>
 
@@ -342,6 +342,20 @@ function pose(corners,W,H){
   return {m,fovY:2*Math.atan(cy/f)*180/Math.PI};
 }
 
+// ---------- gyroscope: camera rotation in world space (back camera) ----------
+const ONE=new THREE.Vector3(1,1,1),devQ=new THREE.Quaternion(),camRef=new THREE.Quaternion();let gyro=false;
+const eul=new THREE.Euler(),qX=new THREE.Quaternion(-Math.sqrt(.5),0,0,Math.sqrt(.5)),qS=new THREE.Quaternion(),zee=new THREE.Vector3(0,0,1);
+function onOri(e){
+  if(e.alpha==null)return;const r=Math.PI/180;
+  eul.set(e.beta*r,e.alpha*r,-e.gamma*r,'YXZ');devQ.setFromEuler(eul).multiply(qX);
+  const so=(screen.orientation?.angle??window.orientation??0)*r;devQ.multiply(qS.setFromAxisAngle(zee,-so));gyro=true;
+}
+async function askGyro(){
+  try{if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission){if(await DeviceOrientationEvent.requestPermission()!=='granted')return}
+    window.addEventListener('deviceorientation',onOri)}catch(e){}
+}
+let gyroAsked=false;const gyroOnce=()=>{if(!gyroAsked){gyroAsked=true;askGyro()}};
+$('stage').addEventListener('click',gyroOnce);
 // ---------- camera loop ----------
 const scan=document.createElement('canvas'),sx=scan.getContext('2d',{willReadFrequently:true});
 let running=false,stream=null;
@@ -352,8 +366,8 @@ async function startCam(){
   video.srcObject=stream;try{await video.play()}catch(e){};running=true;$('hint').hidden=true;$('camBtn').textContent='Detener cámara';
   $('status').textContent='Buscando un QR…';requestAnimationFrame(loop);
 }
-function stopCam(){running=false;stream?.getTracks().forEach(t=>t.stop());video.srcObject=null;anchor.visible=false;renderer.clear();$('hint').hidden=false;$('camBtn').textContent='Activar cámara';$('status').textContent='Cámara detenida.'}
-$('camBtn').onclick=()=>running?stopCam():startCam();
+function stopCam(){running=false;havePose=false;stream?.getTracks().forEach(t=>t.stop());video.srcObject=null;anchor.visible=false;renderer.clear();$('hint').hidden=false;$('camBtn').textContent='Activar cámara';$('status').textContent='Cámara detenida.'}
+$('camBtn').onclick=()=>{gyroOnce();running?stopCam():startCam()};
 $('snd').onclick=()=>{if(!vidEl)return;vidEl.muted=!vidEl.muted;vidEl.play().catch(()=>{});$('snd').textContent=vidEl.muted?'Activar sonido':'Silenciar'};
 
 async function onCode(text){
@@ -365,7 +379,7 @@ async function onCode(text){
   currentId=id;loadingId=null;
   $('status').innerHTML=it?'QR detectado: <b>'+esc(it.name)+'</b>':'Este QR no está publicado. Si lo guardaste solo en un teléfono, entra a "Mis contenidos" en ese teléfono y toca "Publicar para todos".';
 }
-let appear=0;
+let appear=0,lostMsg=false;
 function loop(ts){
   if(!running)return;
   const W=video.videoWidth,H=video.videoHeight;
@@ -380,16 +394,21 @@ function loop(ts){
       const p=pose(c,W,H);
       if(Math.abs(cam.fov-p.fovY)>.01||cam.aspect!==W/H){cam.fov=p.fovY;cam.aspect=W/H;cam.updateProjectionMatrix()}
       p.m.decompose(tpos,tquat,scl);
-      if(!havePose||ts-lastSeen>500){pos.copy(tpos);quat.copy(tquat);appear=ts}else{pos.lerp(tpos,.55);quat.slerp(tquat,.55)}
-      havePose=true;lastSeen=ts;onCode(code.data);
+      if(!havePose)appear=ts;
+      if(!havePose||ts-lastSeen>300){pos.copy(tpos);quat.copy(tquat)}else{pos.lerp(tpos,.55);quat.slerp(tquat,.55)}
+      havePose=true;lastSeen=ts;camRef.copy(devQ);onCode(code.data);
     }
-    const vis=havePose&&ts-lastSeen<450&&content;
+    // content stays after the QR leaves the view; with the gyroscope it stays put in space
+    const vis=havePose&&content;
     anchor.visible=!!vis;
     if(vis){
-      anchor.matrix.compose(pos,quat,new THREE.Vector3(1,1,1));
+      if(ts-lastSeen>150&&gyro){const d=devQ.clone().invert().multiply(camRef);anchor.matrix.compose(pos.clone().applyQuaternion(d),d.multiply(quat),ONE)}
+      else anchor.matrix.compose(pos,quat,ONE);
       const a=Math.min(1,(ts-appear)/350),e=1-(1-a)**3;content.scale.setScalar(Math.max(.01,e));
       spin&&spin(ts/1000);
-    }else if(havePose&&ts-lastSeen>1500&&currentId){$('status').textContent='Buscando un QR…'}
+    }
+    if(havePose&&currentId&&ts-lastSeen>800&&!lostMsg){lostMsg=true;$('status').textContent=gyro?'El contenido se queda en su lugar. Vuelve a apuntar al QR para reajustarlo.':'El contenido se queda en pantalla. Toca la imagen de la cámara para fijarlo en el espacio.'}
+    if(ts-lastSeen<200&&lostMsg){lostMsg=false;currentId&&findItem(currentId).then(it=>{if(it)$('status').innerHTML='QR detectado: <b>'+esc(it.name)+'</b>'}).catch(()=>{})}
     renderer.render(scene,cam);
   }
   requestAnimationFrame(loop);
