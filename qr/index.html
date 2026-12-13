@@ -136,7 +136,7 @@ async function findItem(id){
 const GH={owner:location.hostname.split('.')[0],repo:location.pathname.split('/')[1]||'detector-ar'};
 const tok=()=>{try{return localStorage.getItem('qrar-gh')||''}catch(e){return ''}};
 async function gh(path,opt={}){
-  const r=await fetch(`https://api.github.com/repos/${GH.owner}/${GH.repo}/${path}`,{...opt,headers:{Authorization:'Bearer '+tok(),Accept:'application/vnd.github+json',...(opt.headers||{})}});
+  const r=await fetch(`https://api.github.com/repos/${GH.owner}/${GH.repo}${path?'/'+path:''}`,{...opt,headers:{Authorization:'Bearer '+tok(),Accept:'application/vnd.github+json',...(opt.headers||{})}});
   if(!r.ok&&r.status!==404)throw new Error('GitHub respondió '+r.status);return r.status===404?null:r.json();
 }
 const b64=blob=>new Promise((ok,ko)=>{const f=new FileReader();f.onload=()=>ok(String(f.result).split(',')[1]);f.onerror=()=>ko(f.error);f.readAsDataURL(blob)});
@@ -297,7 +297,7 @@ async function loadContent(it){
   content.scale.setScalar(0.01);
 }
 function noContent(text){
-  clearContent();const [t,a]=textTex(['QR sin','contenido'],text.slice(0,34));content=frame2D(t,a,1.6);up.add(content);
+  clearContent();const [t,a]=textTex(['Contenido no','publicado'],'Publícalo desde "Mis contenidos"');content=frame2D(t,a,1.6);up.add(content);
 }
 
 // ---------- pose from QR corners ----------
@@ -338,12 +338,12 @@ $('snd').onclick=()=>{if(!vidEl)return;vidEl.muted=!vidEl.muted;vidEl.play().cat
 
 async function onCode(text){
   const id=decodeURIComponent((text.split('#')[1]||text).trim());
-  if(id===currentId){if(!/detectado/.test($('status').textContent)&&content){const it=await findItem(id).catch(()=>null);$('status').innerHTML=it?'QR detectado: <b>'+esc(it.name)+'</b>':'Este QR no tiene contenido asignado.'}return}
+  if(id===currentId){if(!/detectado/.test($('status').textContent)&&content){const it=await findItem(id).catch(()=>null);$('status').innerHTML=it?'QR detectado: <b>'+esc(it.name)+'</b>':'Este QR no está publicado. Si lo guardaste solo en un teléfono, entra a "Mis contenidos" en ese teléfono y toca "Publicar para todos".'}return}
   if(id===loadingId)return;
   loadingId=id;const it=await findItem(id);
   try{if(it)await loadContent(it);else noContent(text)}catch(e){noContent('Error al cargar: '+e.message)}
   currentId=id;loadingId=null;
-  $('status').innerHTML=it?'QR detectado: <b>'+esc(it.name)+'</b>':'Este QR no tiene contenido asignado.';
+  $('status').innerHTML=it?'QR detectado: <b>'+esc(it.name)+'</b>':'Este QR no está publicado. Si lo guardaste solo en un teléfono, entra a "Mis contenidos" en ese teléfono y toca "Publicar para todos".';
 }
 let appear=0;
 function loop(ts){
