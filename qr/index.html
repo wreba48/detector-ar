@@ -60,11 +60,11 @@ label.f{display:block;margin:10px 0 4px;color:var(--dim);font-size:14px}
     <canvas id="gl"></canvas>
     <div id="hint">
       <svg viewBox="0 0 120 120" fill="none" stroke-width="5" stroke-linecap="round"><path stroke="#2ef2c4" d="M10 34V10h24M86 10h24v24M110 86v24H86M34 110H10V86"/><path stroke="#ff4f8b" d="M36 36h16v16H36zM68 36h16v16H68zM36 68h16v16H36zM68 68h6M80 68h4v6M68 80v4h6"/></svg>
-      Apunta la cámara a uno de tus códigos QR
+      Apunta la cámara a un código QR
     </div>
   </div>
   <div id="status">Toca "Activar cámara" para empezar.</div>
-  <div class="row"><button class="pri" id="camBtn" style="flex:1">Activar cámara</button></div>
+  <div class="row"><button class="pri" id="camBtn" style="flex:1">Activar cámara</button><button id="snd" hidden>Activar sonido</button></div>
 </section>
 
 <section id="vLib" hidden>
@@ -73,14 +73,17 @@ label.f{display:block;margin:10px 0 4px;color:var(--dim);font-size:14px}
     <label class="f" for="nm">Nombre</label>
     <input type="text" id="nm" placeholder="Por ejemplo: Logo del colegio" maxlength="40">
     <label class="f">Tipo</label>
-    <div class="seg"><button id="t2d" class="on">Imagen 2D</button><button id="t3d">Modelo 3D (.glb)</button></div>
+    <div class="seg"><button id="t2d" class="on">Imagen 2D</button><button id="tvid">Video</button><button id="t3d">Modelo 3D</button></div>
     <label class="f">Archivo</label>
+    <p id="vidtip" hidden style="color:var(--dim);font-size:14px;margin:0">Usa videos cortos, de hasta 25 MB. Para que se vea también en Android, en el iPhone ve a Ajustes, Cámara, Formatos y elige "Más compatible" antes de grabar.</p>
     <div class="row" style="align-items:center"><label class="btn">Elegir archivo<input type="file" id="file" accept="image/*"></label><span id="fname">Ningún archivo elegido</span></div>
     <label class="f" for="sz">Tamaño sobre el QR: <span id="szv">1.6</span> veces</label>
     <input type="range" id="sz" min="0.6" max="4" step="0.1" value="1.6">
+    <label class="f" id="pubrow" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="pubnow" checked style="width:22px;height:22px;accent-color:var(--acc)"> Publicar para todos (necesita GitHub conectado)</label>
     <div class="row"><button class="pri" id="save" style="flex:1">Guardar y crear QR</button></div>
     <div id="msg" style="color:var(--hot);font-size:14px"></div>
   </div>
+  <div class="card" id="note" hidden style="border-color:var(--acc)"></div>
   <div class="card" id="qrcard" hidden>
     <h2 id="qrtitle">Tu QR</h2>
     <div id="qrbox"></div>
@@ -88,7 +91,17 @@ label.f{display:block;margin:10px 0 4px;color:var(--dim);font-size:14px}
   <div class="card">
     <h2>Mis contenidos</h2>
     <div id="items"></div>
-    <p style="color:var(--dim);font-size:14px;margin:10px 0 0">Tus contenidos se guardan solo en este teléfono y en este navegador. Los modelos 3D .glb gratuitos los encuentras en sitios como Sketchfab o Poly Pizza.</p>
+    <p style="color:var(--dim);font-size:14px;margin:10px 0 0">Los modelos 3D .glb gratuitos los encuentras en sitios como Sketchfab o Poly Pizza.</p>
+  </div>
+  <div class="card">
+    <h2>Compartir con todos</h2>
+    <p id="ghstate" style="margin:0 0 8px"></p>
+    <div id="ghform">
+      <p style="color:var(--dim);font-size:14px;margin:0 0 8px">Pega un token de GitHub con permiso para este repositorio. Se guarda solo en este navegador.</p>
+      <input type="text" id="ghtok" placeholder="github_pat_…" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div class="row"><button class="pri" id="ghsave" style="flex:1">Conectar GitHub</button></div>
+    </div>
+    <div id="ghout"><button id="ghoff">Desconectar</button></div>
   </div>
 </section>
 </main>
@@ -111,7 +124,41 @@ const allItems=()=>tx('readonly',s=>s.getAll());
 const putItem=it=>tx('readwrite',s=>s.put(it));
 const delItem=id=>tx('readwrite',s=>s.delete(id));
 const DEMOS=[{id:'demo-3d',name:'Demo 3D: planeta',type:'demo3d',size:1.4},{id:'demo-2d',name:'Demo 2D: tarjeta',type:'demo2d',size:1.8}];
-async function findItem(id){const d=DEMOS.find(x=>x.id===id);if(d)return d;try{return (await allItems()).find(x=>x.id===id)}catch(e){return null}}
+let sharedP=null,sharedAt=0;
+function shared(force){if(force||!sharedP||Date.now()-sharedAt>60000){sharedAt=Date.now();sharedP=fetch('content/index.json?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.json():[]).catch(()=>[])}return sharedP}
+async function findItem(id){
+  const d=DEMOS.find(x=>x.id===id);if(d)return d;
+  const sh=(await shared()).find(x=>x.id===id)||(await shared(true)).find(x=>x.id===id);
+  if(sh){const r=await fetch('content/'+sh.file);if(!r.ok)throw new Error('archivo no encontrado');return {...sh,blob:await r.blob(),shared:true}}
+  try{return (await allItems()).find(x=>x.id===id)}catch(e){return null}
+}
+// ---------- GitHub publishing ----------
+const GH={owner:location.hostname.split('.')[0],repo:location.pathname.split('/')[1]||'detector-ar'};
+const tok=()=>{try{return localStorage.getItem('qrar-gh')||''}catch(e){return ''}};
+async function gh(path,opt={}){
+  const r=await fetch(`https://api.github.com/repos/${GH.owner}/${GH.repo}/${path}`,{...opt,headers:{Authorization:'Bearer '+tok(),Accept:'application/vnd.github+json',...(opt.headers||{})}});
+  if(!r.ok&&r.status!==404)throw new Error('GitHub respondió '+r.status);return r.status===404?null:r.json();
+}
+const b64=blob=>new Promise((ok,ko)=>{const f=new FileReader();f.onload=()=>ok(String(f.result).split(',')[1]);f.onerror=()=>ko(f.error);f.readAsDataURL(blob)});
+const b64s=str=>btoa(unescape(encodeURIComponent(str)));
+async function saveIndex(mut,msg){
+  for(let i=0;i<3;i++){
+    const cur=await gh('contents/qr/content/index.json?ref=main');
+    const list=cur?JSON.parse(decodeURIComponent(escape(atob(cur.content.replace(/\n/g,''))))):[];
+    try{await gh('contents/qr/content/index.json',{method:'PUT',body:JSON.stringify({message:msg,content:b64s(JSON.stringify(mut(list),null,1)),sha:cur?.sha,branch:'main'})});return}catch(e){if(i===2)throw e}
+  }
+}
+async function publish(it){
+  const ext=it.type==='model'?'glb':it.type==='video'?((it.blob.name||'').split('.').pop().toLowerCase().replace(/[^a-z0-9]/g,'')||'mp4'):((it.blob.type.split('/')[1]||'png').replace('jpeg','jpg').replace(/[^a-z0-9]/g,''));
+  const file=it.id+'.'+ext;
+  await gh('contents/qr/content/'+file,{method:'PUT',body:JSON.stringify({message:'Contenido QR: '+it.name,content:await b64(it.blob),branch:'main'})});
+  await saveIndex(l=>[...l.filter(x=>x.id!==it.id),{id:it.id,name:it.name,type:it.type,size:it.size,file,created:it.created||Date.now()}],'Publicar '+it.name);
+}
+async function unpublish(it){
+  const f=await gh('contents/qr/content/'+it.file+'?ref=main');
+  await saveIndex(l=>l.filter(x=>x.id!==it.id),'Quitar '+it.name);
+  if(f)await gh('contents/qr/content/'+it.file,{method:'DELETE',body:JSON.stringify({message:'Quitar '+it.name,sha:f.sha,branch:'main'})});
+}
 
 // ---------- tabs ----------
 function tab(lib){$('vLib').hidden=!lib;$('vScan').hidden=lib;$('tabLib').classList.toggle('on',lib);$('tabScan').classList.toggle('on',!lib);if(lib)renderList()}
@@ -119,30 +166,52 @@ $('tabScan').onclick=()=>tab(false);$('tabLib').onclick=()=>tab(true);
 
 // ---------- library UI ----------
 let newType='image';
-function setType(t){newType=t;$('t2d').classList.toggle('on',t==='image');$('t3d').classList.toggle('on',t==='model');$('file').accept=t==='image'?'image/*':'.glb,model/gltf-binary';$('file').value='';$('fname').textContent='Ningún archivo elegido';$('sz').value=t==='image'?1.6:1.4;$('szv').textContent=$('sz').value}
-$('t2d').onclick=()=>setType('image');$('t3d').onclick=()=>setType('model');
+function setType(t){newType=t;$('t2d').classList.toggle('on',t==='image');$('t3d').classList.toggle('on',t==='model');$('tvid').classList.toggle('on',t==='video');$('file').accept=t==='image'?'image/*':t==='video'?'video/*':'.glb,model/gltf-binary';$('vidtip').hidden=t!=='video';$('file').value='';$('fname').textContent='Ningún archivo elegido';$('sz').value=t==='image'?1.6:1.4;$('szv').textContent=$('sz').value}
+$('t2d').onclick=()=>setType('image');$('tvid').onclick=()=>setType('video');$('t3d').onclick=()=>setType('model');
 $('file').onchange=()=>{$('fname').textContent=$('file').files[0]?.name||'Ningún archivo elegido'};
 $('sz').oninput=()=>{$('szv').textContent=$('sz').value};
 $('save').onclick=async()=>{
   const f=$('file').files[0],name=$('nm').value.trim()||(f&&f.name)||'Sin nombre';$('msg').textContent='';
   if(!f){$('msg').textContent='Elige un archivo primero.';return}
   if(newType==='model'&&!/\.glb$/i.test(f.name)){$('msg').textContent='Para 3D usa un archivo .glb.';return}
+  if(newType==='video'&&f.size>25*1048576&&tok()&&$('pubnow').checked){$('msg').textContent='El video pesa '+(f.size/1048576).toFixed(0)+' MB. Para compartirlo usa uno de hasta 25 MB (más corto o en menor calidad).';return}
   const id=Math.random().toString(36).slice(2,8);
-  try{await putItem({id,name,type:newType,size:+$('sz').value,blob:f,created:Date.now()})}catch(e){$('msg').textContent='No se pudo guardar: '+e.message;return}
+  const it={id,name,type:newType,size:+$('sz').value,blob:f,created:Date.now()};
+  if(tok()&&$('pubnow').checked){$('save').disabled=true;$('save').textContent='Publicando…';
+    try{await publish(it);note('"'+name+'" publicado para todos. GitHub tarda 1 o 2 minutos en actualizar el sitio.')}catch(e){$('msg').textContent='No se pudo publicar: '+e.message+'. Lo guardé solo en este teléfono.';await putItem(it).catch(()=>{})}
+    $('save').disabled=false;$('save').textContent='Guardar y crear QR'}
+  else try{await putItem(it)}catch(e){$('msg').textContent='No se pudo guardar: '+e.message;return}
   $('nm').value='';$('file').value='';$('fname').textContent='Ningún archivo elegido';
   renderList();showQR({id,name});
 };
 async function renderList(){
   let mine=[];try{mine=await allItems()}catch(e){}
-  mine.sort((a,b)=>b.created-a.created);
-  const label=t=>({image:'Imagen 2D',model:'Modelo 3D',demo3d:'Demo 3D',demo2d:'Demo 2D'})[t];
-  $('items').innerHTML=[...mine,...DEMOS].map(it=>`<div class="item"><div class="nm">${esc(it.name)}<small>${label(it.type)} · ${it.size}x</small></div><button data-qr="${esc(it.id)}">Ver QR</button>${it.type.startsWith('demo')?'':`<button class="danger" data-del="${esc(it.id)}">Borrar</button>`}</div>`).join('');
+  const sh=await shared(true),T=!!tok();
+  mine=mine.filter(m=>!sh.some(x=>x.id===m.id)).sort((a,b)=>b.created-a.created);
+  const label=t=>({image:'Imagen 2D',video:'Video',model:'Modelo 3D',demo3d:'Demo 3D',demo2d:'Demo 2D'})[t];
+  const row=(it,kind)=>`<div class="item"><div class="nm">${esc(it.name)}<small>${label(it.type)} · ${it.size}x · ${kind==='sh'?'<b style="color:var(--acc)">Compartido</b>':kind==='me'?'Solo en este teléfono':'Incluido'}</small></div><button data-qr="${esc(it.id)}">Ver QR</button>${kind==='me'&&T?`<button data-pub="${esc(it.id)}">Publicar para todos</button>`:''}${kind==='me'?`<button class="danger" data-del="${esc(it.id)}">Borrar</button>`:''}${kind==='sh'&&T?`<button class="danger" data-unpub="${esc(it.id)}">Dejar de compartir</button>`:''}</div>`;
+  $('items').innerHTML=sh.map(i=>row(i,'sh')).join('')+mine.map(i=>row(i,'me')).join('')+DEMOS.map(i=>row(i,'demo')).join('');
+  $('ghstate').textContent=T?'Conectado: puedes publicar contenidos para que cualquiera los vea al escanear.':'Sin conectar: lo que guardes queda solo en este teléfono.';
+  $('ghform').hidden=T;$('ghout').hidden=!T;
 }
 $('items').onclick=async e=>{
-  const q=e.target.dataset.qr,d=e.target.dataset.del;
-  if(q)showQR(await findItem(q));
-  if(d){if(e.target.dataset.sure){await delItem(d);renderList();$('qrcard').hidden=true}else{e.target.dataset.sure=1;e.target.textContent='¿Seguro? Toca otra vez'}}
+  const ds=e.target.dataset,q=ds.qr,d=ds.del;
+  if(q)showQR(await findItem(q).catch(()=>null)||{id:q,name:q});
+  if(d){if(ds.sure){await delItem(d);renderList();$('qrcard').hidden=true}else{ds.sure=1;e.target.textContent='¿Seguro? Toca otra vez'}}
+  if(ds.pub){const it=(await allItems()).find(x=>x.id===ds.pub);e.target.disabled=true;e.target.textContent='Publicando…';
+    try{await publish(it);await delItem(it.id);$('msg').textContent='';note('"'+it.name+'" ya es público. GitHub tarda 1 o 2 minutos en actualizar el sitio.')}catch(err){note('No se pudo publicar: '+err.message)}renderList()}
+  if(ds.unpub){if(!ds.sure){ds.sure=1;e.target.textContent='¿Seguro? Toca otra vez';return}
+    const it=(await shared(true)).find(x=>x.id===ds.unpub);e.target.disabled=true;e.target.textContent='Quitando…';
+    try{await unpublish(it);note('"'+it.name+'" ya no está compartido.')}catch(err){note('No se pudo quitar: '+err.message)}renderList()}
 };
+const note=t=>{$('note').textContent=t;$('note').hidden=!t};
+$('ghsave').onclick=async()=>{
+  const t=$('ghtok').value.trim();if(!t)return;try{localStorage.setItem('qrar-gh',t)}catch(e){}
+  try{const r=await gh('');if(!r||!r.permissions?.push)throw new Error('el token no tiene permiso de escritura en '+GH.repo);$('ghtok').value='';note('GitHub conectado.')}
+  catch(e){try{localStorage.removeItem('qrar-gh')}catch(_){}note('No funcionó: '+e.message)}
+  renderList();
+};
+$('ghoff').onclick=()=>{try{localStorage.removeItem('qrar-gh')}catch(e){}renderList()};
 function qrPNG(text,name){
   const q=qrcode(0,'M');q.addData(text);q.make();
   const n=q.getModuleCount(),cell=12,m=4,W=(n+m*2)*cell,c=document.createElement('canvas');
@@ -154,7 +223,7 @@ function qrPNG(text,name){
 function showQR(it){
   if(!it)return;const url=qrPNG(BASE+'#'+it.id,it.name);
   $('qrtitle').textContent='QR de "'+it.name+'"';
-  $('qrbox').innerHTML=`<img alt="Código QR" src="${url}"><p>Imprímelo o ábrelo en otra pantalla y escanéalo desde la pestaña Escanear. También funciona con la cámara normal del iPhone: abre esta página directo.</p><a class="btn" download="qr-${esc(it.id)}.png" href="${url}" style="text-decoration:none"><button>Guardar imagen del QR</button></a>`;
+  $('qrbox').innerHTML=`<img alt="Código QR" src="${url}"><p>Imprímelo o ábrelo en otra pantalla y escanéalo desde la pestaña Escanear. Cualquiera puede escanearlo con la cámara normal de su celular (iPhone o Android): se abre esta página, permite la cámara y vuelve a apuntar al QR.</p><a class="btn" download="qr-${esc(it.id)}.png" href="${url}" style="text-decoration:none"><button>Guardar imagen del QR</button></a>`;
   $('qrcard').hidden=false;$('qrcard').scrollIntoView({behavior:'smooth'});
 }
 
@@ -171,7 +240,8 @@ let content=null,currentId=null,loadingId=null,lastSeen=0,spin=null;
 const pos=new THREE.Vector3(),quat=new THREE.Quaternion(),tpos=new THREE.Vector3(),tquat=new THREE.Quaternion(),scl=new THREE.Vector3(1,1,1);
 let havePose=false;
 
-function clearContent(){if(content){up.remove(content);content.traverse(o=>{o.geometry?.dispose();if(o.material){[].concat(o.material).forEach(m=>{m.map?.dispose();m.dispose()})}})}content=null;spin=null}
+let vidEl=null;
+function clearContent(){if(vidEl){vidEl.pause();vidEl.removeAttribute('src');vidEl.load();vidEl=null;$('snd').hidden=true}if(content){up.remove(content);content.traverse(o=>{o.geometry?.dispose();if(o.material){[].concat(o.material).forEach(m=>{m.map?.dispose();m.dispose()})}})}content=null;spin=null}
 function frame2D(tex,aspect,size){
   const g=new THREE.Group(),w=aspect>=1?size:size*aspect,h=aspect>=1?size/aspect:size;
   const back=new THREE.Mesh(new THREE.PlaneGeometry(w+0.08,h+0.08),new THREE.MeshBasicMaterial({color:0x2ef2c4,side:THREE.DoubleSide}));
@@ -207,6 +277,14 @@ async function loadContent(it){
   else if(it.type==='image'){
     const url=URL.createObjectURL(it.blob);const t=await new THREE.TextureLoader().loadAsync(url);t.colorSpace=THREE.SRGBColorSpace;
     obj=frame2D(t,t.image.width/t.image.height,s);
+  }else if(it.type==='video'){
+    const v=document.createElement('video');v.muted=true;v.loop=true;v.playsInline=true;v.setAttribute('playsinline','');v.crossOrigin='anonymous';
+    v.src=URL.createObjectURL(it.blob);
+    await new Promise((ok,ko)=>{v.onloadedmetadata=ok;v.onerror=()=>ko(new Error('formato de video no compatible con este navegador'))});
+    try{await v.play()}catch(e){}
+    vidEl=v;$('snd').hidden=false;$('snd').textContent='Activar sonido';
+    const t=new THREE.VideoTexture(v);t.colorSpace=THREE.SRGBColorSpace;
+    obj=frame2D(t,v.videoWidth/v.videoHeight,s);
   }else{
     const url=URL.createObjectURL(it.blob);const gltf=await new GLTFLoader().loadAsync(url);const m=gltf.scene;
     const box=new THREE.Box3().setFromObject(m),sz=box.getSize(new THREE.Vector3()),k=s/Math.max(sz.x,sz.y,sz.z);
@@ -248,17 +326,20 @@ function pose(corners,W,H){
 const scan=document.createElement('canvas'),sx=scan.getContext('2d',{willReadFrequently:true});
 let running=false,stream=null;
 async function startCam(){
+  if(running)return;
   try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}},audio:false})}
-  catch(e){$('status').textContent='No pude abrir la cámara ('+e.name+'). Revisa el permiso de cámara para Safari en Ajustes.';return}
-  video.srcObject=stream;await video.play();running=true;$('hint').hidden=true;$('camBtn').textContent='Detener cámara';
+  catch(e){$('status').textContent=e.name==='NotAllowedError'?'Toca "Activar cámara" y permite el acceso a la cámara.':'No pude abrir la cámara ('+e.name+'). Revisa el permiso de cámara del navegador.';return}
+  video.srcObject=stream;try{await video.play()}catch(e){};running=true;$('hint').hidden=true;$('camBtn').textContent='Detener cámara';
   $('status').textContent='Buscando un QR…';requestAnimationFrame(loop);
 }
 function stopCam(){running=false;stream?.getTracks().forEach(t=>t.stop());video.srcObject=null;anchor.visible=false;renderer.clear();$('hint').hidden=false;$('camBtn').textContent='Activar cámara';$('status').textContent='Cámara detenida.'}
 $('camBtn').onclick=()=>running?stopCam():startCam();
+$('snd').onclick=()=>{if(!vidEl)return;vidEl.muted=!vidEl.muted;vidEl.play().catch(()=>{});$('snd').textContent=vidEl.muted?'Activar sonido':'Silenciar'};
 
 async function onCode(text){
-  const id=(text.split('#')[1]||text).trim();
-  if(id===currentId||id===loadingId)return;
+  const id=decodeURIComponent((text.split('#')[1]||text).trim());
+  if(id===currentId){if(!/detectado/.test($('status').textContent)&&content){const it=await findItem(id).catch(()=>null);$('status').innerHTML=it?'QR detectado: <b>'+esc(it.name)+'</b>':'Este QR no tiene contenido asignado.'}return}
+  if(id===loadingId)return;
   loadingId=id;const it=await findItem(id);
   try{if(it)await loadContent(it);else noContent(text)}catch(e){noContent('Error al cargar: '+e.message)}
   currentId=id;loadingId=null;
@@ -294,8 +375,19 @@ function loop(ts){
   requestAnimationFrame(loop);
 }
 
-// opened from a QR scanned with the iPhone camera
-if(location.hash.length>1){const id=location.hash.slice(1);findItem(id).then(it=>{$('status').innerHTML=it?'Abriste el QR de <b>'+esc(it.name)+'</b>. Toca "Activar cámara" y apúntale al código.':'Toca "Activar cámara" y apunta al QR.'})}
+// opened from a QR scanned with the phone's own camera app
+async function fromLink(){
+  const id=decodeURIComponent(location.hash.slice(1));if(!id)return;
+  tab(false);$('status').textContent='Cargando contenido…';
+  let it=null;try{it=await findItem(id)}catch(e){}
+  if(!it){$('status').textContent='Este QR no tiene contenido publicado. Toca "Activar cámara" y apunta a otro QR.';return}
+  try{loadingId=id;await loadContent(it);currentId=id}catch(e){}finally{loadingId=null}
+  $('hint').innerHTML='<b style="color:#2ef2c4;font-size:20px">'+esc(it.name)+'</b><br>Permite el acceso a la cámara y vuelve a apuntar al mismo código QR para verlo en realidad aumentada.';
+  $('status').innerHTML='Listo: <b>'+esc(it.name)+'</b>. Activa la cámara y apunta al QR.';
+  startCam();
+}
+window.addEventListener('hashchange',fromLink);
+fromLink();
 renderList();
 </script>
 </body>
