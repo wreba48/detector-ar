@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QR AR</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#06121f">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#06121f;--panel:#0d2136;--line:#234a6e;--ink:#e8f4ff;--dim:#8fb0cc;--acc:#2ef2c4;--hot:#ff4f8b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+header{max-width:900px;margin:auto;padding:18px 16px 6px;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px}
+h1{font:700 32px/1.05 "Chakra Petch",sans-serif;margin:0;color:var(--acc)}
+header a{color:var(--dim);font-size:14px}
+main{max-width:900px;margin:auto;padding:8px 16px 40px}
+nav{display:flex;gap:8px;margin:8px 0 14px}
+nav button{flex:1}
+button,label.btn{font:600 16px Inter,sans-serif;min-height:46px;padding:0 18px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+button.on,.pri{background:var(--acc);color:#04241c;border-color:var(--acc)}
+.danger{color:var(--hot)}
+button:focus-visible,label.btn:focus-within,input:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+#stage{position:relative;border-radius:18px;overflow:hidden;background:radial-gradient(circle at 50% 40%,#123352,#06121f 70%);aspect-ratio:3/4;max-height:72vh;width:100%;border:1px solid #1d3d5c;display:grid;place-items:center}
+#stage video,#stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#gl{z-index:1;pointer-events:none}
+#hint{position:relative;z-index:2;text-align:center;color:var(--dim);padding:20px}
+#hint svg{width:110px;height:110px;display:block;margin:0 auto 10px}
+#status{margin:10px 0;color:var(--dim);font-size:15px;min-height:24px}
+#status b{color:var(--acc)}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin:12px 0}
+.card h2{font:700 20px "Chakra Petch",sans-serif;margin:0 0 8px}
+.item{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 0;border-top:1px solid var(--line)}
+.item:first-of-type{border-top:0}
+.item .nm{flex:1 1 160px}
+.item small{display:block;color:var(--dim)}
+.item button{min-height:40px;padding:0 14px;font-size:15px}
+input[type=text]{font:16px Inter,sans-serif;width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:#081a2b;color:var(--ink)}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+input[type=range]{width:100%;accent-color:var(--acc)}
+label.f{display:block;margin:10px 0 4px;color:var(--dim);font-size:14px}
+.seg{display:flex;gap:8px}.seg button{flex:1}
+#fname{color:var(--dim);font-size:14px}
+#qrbox{text-align:center}
+#qrbox img{width:min(100%,320px);background:#fff;border-radius:12px;padding:8px}
+#qrbox p{color:var(--dim);font-size:14px}
+[hidden]{display:none!important}
+</style>
+<script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/addons/"}}</script>
+</head>
+<body>
+<header><h1>QR AR</h1><a href="../">Ir al detector de objetos</a></header>
+<main>
+<nav><button id="tabScan" class="on">Escanear</button><button id="tabLib">Mis contenidos</button></nav>
+
+<section id="vScan">
+  <div id="stage">
+    <video id="vid" playsinline muted></video>
+    <canvas id="gl"></canvas>
+    <div id="hint">
+      <svg viewBox="0 0 120 120" fill="none" stroke-width="5" stroke-linecap="round"><path stroke="#2ef2c4" d="M10 34V10h24M86 10h24v24M110 86v24H86M34 110H10V86"/><path stroke="#ff4f8b" d="M36 36h16v16H36zM68 36h16v16H68zM36 68h16v16H36zM68 68h6M80 68h4v6M68 80v4h6"/></svg>
+      Apunta la cámara a uno de tus códigos QR
+    </div>
+  </div>
+  <div id="status">Toca "Activar cámara" para empezar.</div>
+  <div class="row"><button class="pri" id="camBtn" style="flex:1">Activar cámara</button></div>
+</section>
+
+<section id="vLib" hidden>
+  <div class="card">
+    <h2>Nuevo contenido</h2>
+    <label class="f" for="nm">Nombre</label>
+    <input type="text" id="nm" placeholder="Por ejemplo: Logo del colegio" maxlength="40">
+    <label class="f">Tipo</label>
+    <div class="seg"><button id="t2d" class="on">Imagen 2D</button><button id="t3d">Modelo 3D (.glb)</button></div>
+    <label class="f">Archivo</label>
+    <div class="row" style="align-items:center"><label class="btn">Elegir archivo<input type="file" id="file" accept="image/*"></label><span id="fname">Ningún archivo elegido</span></div>
+    <label class="f" for="sz">Tamaño sobre el QR: <span id="szv">1.6</span> veces</label>
+    <input type="range" id="sz" min="0.6" max="4" step="0.1" value="1.6">
+    <div class="row"><button class="pri" id="save" style="flex:1">Guardar y crear QR</button></div>
+    <div id="msg" style="color:var(--hot);font-size:14px"></div>
+  </div>
+  <div class="card" id="qrcard" hidden>
+    <h2 id="qrtitle">Tu QR</h2>
+    <div id="qrbox"></div>
+  </div>
+  <div class="card">
+    <h2>Mis contenidos</h2>
+    <div id="items"></div>
+    <p style="color:var(--dim);font-size:14px;margin:10px 0 0">Tus contenidos se guardan solo en este teléfono y en este navegador. Los modelos 3D .glb gratuitos los encuentras en sitios como Sketchfab o Poly Pizza.</p>
+  </div>
+</section>
+</main>
+
+<script src="lib/jsQR.js"></script>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import qrcode from './lib/qrcode.mjs';
+
+const $=id=>document.getElementById(id);
+const BASE=location.origin+location.pathname;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+
+// ---------- storage (IndexedDB) ----------
+let dbp=null;
+function db(){return dbp??=new Promise((ok,ko)=>{const r=indexedDB.open('qr-ar',1);r.onupgradeneeded=()=>r.result.createObjectStore('items',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)})}
+async function tx(mode,fn){const d=await db();return new Promise((ok,ko)=>{const t=d.transaction('items',mode),s=t.objectStore('items'),r=fn(s);t.oncomplete=()=>ok(r&&r.result);t.onerror=()=>ko(t.error)})}
+const allItems=()=>tx('readonly',s=>s.getAll());
+const putItem=it=>tx('readwrite',s=>s.put(it));
+const delItem=id=>tx('readwrite',s=>s.delete(id));
+const DEMOS=[{id:'demo-3d',name:'Demo 3D: planeta',type:'demo3d',size:1.4},{id:'demo-2d',name:'Demo 2D: tarjeta',type:'demo2d',size:1.8}];
+async function findItem(id){const d=DEMOS.find(x=>x.id===id);if(d)return d;try{return (await allItems()).find(x=>x.id===id)}catch(e){return null}}
+
+// ---------- tabs ----------
+function tab(lib){$('vLib').hidden=!lib;$('vScan').hidden=lib;$('tabLib').classList.toggle('on',lib);$('tabScan').classList.toggle('on',!lib);if(lib)renderList()}
+$('tabScan').onclick=()=>tab(false);$('tabLib').onclick=()=>tab(true);
+
+// ---------- library UI ----------
+let newType='image';
+function setType(t){newType=t;$('t2d').classList.toggle('on',t==='image');$('t3d').classList.toggle('on',t==='model');$('file').accept=t==='image'?'image/*':'.glb,model/gltf-binary';$('file').value='';$('fname').textContent='Ningún archivo elegido';$('sz').value=t==='image'?1.6:1.4;$('szv').textContent=$('sz').value}
+$('t2d').onclick=()=>setType('image');$('t3d').onclick=()=>setType('model');
+$('file').onchange=()=>{$('fname').textContent=$('file').files[0]?.name||'Ningún archivo elegido'};
+$('sz').oninput=()=>{$('szv').textContent=$('sz').value};
+$('save').onclick=async()=>{
+  const f=$('file').files[0],name=$('nm').value.trim()||(f&&f.name)||'Sin nombre';$('msg').textContent='';
+  if(!f){$('msg').textContent='Elige un archivo primero.';return}
+  if(newType==='model'&&!/\.glb$/i.test(f.name)){$('msg').textContent='Para 3D usa un archivo .glb.';return}
+  const id=Math.random().toString(36).slice(2,8);
+  try{await putItem({id,name,type:newType,size:+$('sz').value,blob:f,created:Date.now()})}catch(e){$('msg').textContent='No se pudo guardar: '+e.message;return}
+  $('nm').value='';$('file').value='';$('fname').textContent='Ningún archivo elegido';
+  renderList();showQR({id,name});
+};
+async function renderList(){
+  let mine=[];try{mine=await allItems()}catch(e){}
+  mine.sort((a,b)=>b.created-a.created);
+  const label=t=>({image:'Imagen 2D',model:'Modelo 3D',demo3d:'Demo 3D',demo2d:'Demo 2D'})[t];
+  $('items').innerHTML=[...mine,...DEMOS].map(it=>`<div class="item"><div class="nm">${esc(it.name)}<small>${label(it.type)} · ${it.size}x</small></div><button data-qr="${esc(it.id)}">Ver QR</button>${it.type.startsWith('demo')?'':`<button class="danger" data-del="${esc(it.id)}">Borrar</button>`}</div>`).join('');
+}
+$('items').onclick=async e=>{
+  const q=e.target.dataset.qr,d=e.target.dataset.del;
+  if(q)showQR(await findItem(q));
+  if(d){if(e.target.dataset.sure){await delItem(d);renderList();$('qrcard').hidden=true}else{e.target.dataset.sure=1;e.target.textContent='¿Seguro? Toca otra vez'}}
+};
+function qrPNG(text,name){
+  const q=qrcode(0,'M');q.addData(text);q.make();
+  const n=q.getModuleCount(),cell=12,m=4,W=(n+m*2)*cell,c=document.createElement('canvas');
+  c.width=W;c.height=W+70;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.fillStyle='#000';
+  for(let r=0;r<n;r++)for(let k=0;k<n;k++)if(q.isDark(r,k))x.fillRect((k+m)*cell,(r+m)*cell,cell,cell);
+  x.font='600 30px Inter,sans-serif';x.textAlign='center';x.fillText(name.slice(0,30),W/2,W+30);
+  return c.toDataURL('image/png');
+}
+function showQR(it){
+  if(!it)return;const url=qrPNG(BASE+'#'+it.id,it.name);
+  $('qrtitle').textContent='QR de "'+it.name+'"';
+  $('qrbox').innerHTML=`<img alt="Código QR" src="${url}"><p>Imprímelo o ábrelo en otra pantalla y escanéalo desde la pestaña Escanear. También funciona con la cámara normal del iPhone: abre esta página directo.</p><a class="btn" download="qr-${esc(it.id)}.png" href="${url}" style="text-decoration:none"><button>Guardar imagen del QR</button></a>`;
+  $('qrcard').hidden=false;$('qrcard').scrollIntoView({behavior:'smooth'});
+}
+
+// ---------- AR scene ----------
+const video=$('vid'),gl=$('gl');
+const renderer=new THREE.WebGLRenderer({canvas:gl,alpha:true,antialias:true});
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(50,3/4,0.01,100);
+scene.add(new THREE.HemisphereLight(0xffffff,0x334455,2.2));
+const sun=new THREE.DirectionalLight(0xffffff,2.2);sun.position.set(1,2,3);scene.add(sun);
+const anchor=new THREE.Group();anchor.matrixAutoUpdate=false;anchor.visible=false;scene.add(anchor);
+const up=new THREE.Group();up.rotation.x=-Math.PI/2;anchor.add(up); // +Y of content = out of the paper
+let content=null,currentId=null,loadingId=null,lastSeen=0,spin=null;
+const pos=new THREE.Vector3(),quat=new THREE.Quaternion(),tpos=new THREE.Vector3(),tquat=new THREE.Quaternion(),scl=new THREE.Vector3(1,1,1);
+let havePose=false;
+
+function clearContent(){if(content){up.remove(content);content.traverse(o=>{o.geometry?.dispose();if(o.material){[].concat(o.material).forEach(m=>{m.map?.dispose();m.dispose()})}})}content=null;spin=null}
+function frame2D(tex,aspect,size){
+  const g=new THREE.Group(),w=aspect>=1?size:size*aspect,h=aspect>=1?size/aspect:size;
+  const back=new THREE.Mesh(new THREE.PlaneGeometry(w+0.08,h+0.08),new THREE.MeshBasicMaterial({color:0x2ef2c4,side:THREE.DoubleSide}));
+  const pic=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:tex,side:THREE.DoubleSide,transparent:true}));
+  pic.position.z=0.005;g.add(back,pic);
+  // lie flat on the QR, picture facing the camera: local XY -> paper, tilt so it reads upright
+  g.rotation.x=-Math.PI/2;g.position.y=0.02;
+  const w2=new THREE.Group();w2.add(g);return w2;
+}
+function textTex(lines,sub){
+  const c=document.createElement('canvas');c.width=1024;c.height=640;const x=c.getContext('2d');
+  const gr=x.createLinearGradient(0,0,1024,640);gr.addColorStop(0,'#0d2136');gr.addColorStop(1,'#123d5c');x.fillStyle=gr;x.fillRect(0,0,1024,640);
+  x.strokeStyle='#2ef2c4';x.lineWidth=14;x.strokeRect(20,20,984,600);
+  x.fillStyle='#2ef2c4';x.font='700 96px "Chakra Petch",sans-serif';x.textAlign='center';lines.forEach((l,i)=>x.fillText(l,512,250+i*110));
+  x.fillStyle='#e8f4ff';x.font='600 44px Inter,sans-serif';x.fillText(sub,512,520);
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return [t,1024/640];
+}
+function demoPlanet(size){
+  const g=new THREE.Group(),r=size*0.32;
+  const p=new THREE.Mesh(new THREE.IcosahedronGeometry(r,1),new THREE.MeshStandardMaterial({color:0x2ef2c4,flatShading:true,roughness:.5}));
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(r*1.6,r*0.08,8,48),new THREE.MeshStandardMaterial({color:0xff4f8b,roughness:.4}));ring.rotation.x=Math.PI/2.4;
+  const moon=new THREE.Mesh(new THREE.IcosahedronGeometry(r*0.25,0),new THREE.MeshStandardMaterial({color:0xffd23f,flatShading:true}));moon.position.set(r*2.1,r*0.4,0);
+  const body=new THREE.Group();body.add(p,ring,moon);body.position.y=r*1.4;g.add(body);
+  const base=new THREE.Mesh(new THREE.CylinderGeometry(size*0.45,size*0.45,0.02,40),new THREE.MeshBasicMaterial({color:0x2ef2c4,transparent:true,opacity:.35}));g.add(base);
+  spin=t=>{body.rotation.y=t*0.8;body.position.y=r*1.4+Math.sin(t*2)*r*0.12};return g;
+}
+async function loadContent(it){
+  clearContent();
+  if(!it)return;
+  const s=it.size||1.5;let obj;
+  if(it.type==='demo3d')obj=demoPlanet(s);
+  else if(it.type==='demo2d'){const [t,a]=textTex(['¡Hola desde','la AR!'],'Cambia esto en "Mis contenidos"');obj=frame2D(t,a,s)}
+  else if(it.type==='image'){
+    const url=URL.createObjectURL(it.blob);const t=await new THREE.TextureLoader().loadAsync(url);t.colorSpace=THREE.SRGBColorSpace;
+    obj=frame2D(t,t.image.width/t.image.height,s);
+  }else{
+    const url=URL.createObjectURL(it.blob);const gltf=await new GLTFLoader().loadAsync(url);const m=gltf.scene;
+    const box=new THREE.Box3().setFromObject(m),sz=box.getSize(new THREE.Vector3()),k=s/Math.max(sz.x,sz.y,sz.z);
+    m.scale.setScalar(k);const b2=new THREE.Box3().setFromObject(m),c=b2.getCenter(new THREE.Vector3());m.position.x-=c.x;m.position.z-=c.z;m.position.y-=b2.min.y;
+    obj=new THREE.Group();obj.add(m);
+    if(gltf.animations.length){const mix=new THREE.AnimationMixer(m);gltf.animations.forEach(a=>mix.clipAction(a).play());let lt=0;spin=t=>{mix.update(lt?t-lt:0);lt=t}}
+    else spin=t=>{m.rotation.y=t*0.5};
+  }
+  content=obj;up.add(obj);
+  content.scale.setScalar(0.01);
+}
+function noContent(text){
+  clearContent();const [t,a]=textTex(['QR sin','contenido'],text.slice(0,34));content=frame2D(t,a,1.6);up.add(content);
+}
+
+// ---------- pose from QR corners ----------
+function homography(src,dst){ // 4 point DLT, h33=1
+  const A=[],b=[];
+  for(let i=0;i<4;i++){const [x,y]=src[i],[u,v]=dst[i];A.push([x,y,1,0,0,0,-u*x,-u*y]);b.push(u);A.push([0,0,0,x,y,1,-v*x,-v*y]);b.push(v)}
+  for(let c=0;c<8;c++){let p=c;for(let r=c+1;r<8;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;[A[c],A[p]]=[A[p],A[c]];[b[c],b[p]]=[b[p],b[c]];
+    for(let r=0;r<8;r++)if(r!==c){const f=A[r][c]/A[c][c];for(let k=c;k<8;k++)A[r][k]-=f*A[c][k];b[r]-=f*b[c]}}
+  const h=b.map((v,i)=>v/A[i][i]);return [[h[0],h[1],h[2]],[h[3],h[4],h[5]],[h[6],h[7],1]];
+}
+function pose(corners,W,H){
+  const f=0.8*Math.max(W,H),cx=W/2,cy=H/2;
+  const Hm=homography([[-.5,-.5],[.5,-.5],[.5,.5],[-.5,.5]],corners);
+  const col=j=>[(Hm[0][j]-cx*Hm[2][j])/f,(Hm[1][j]-cy*Hm[2][j])/f,Hm[2][j]];
+  let h1=col(0),h2=col(1),h3=col(2);
+  const n=v=>Math.hypot(...v);let l=2/(n(h1)+n(h2));if(h3[2]*l<0)l=-l;
+  let r1=h1.map(x=>x*l),r2=h2.map(x=>x*l);const t=h3.map(x=>x*l);
+  const n1=n(r1);r1=r1.map(x=>x/n1);const d=r1[0]*r2[0]+r1[1]*r2[1]+r1[2]*r2[2];r2=r2.map((x,i)=>x-d*r1[i]);const n2=n(r2);r2=r2.map(x=>x/n2);
+  const r3=[r1[1]*r2[2]-r1[2]*r2[1],r1[2]*r2[0]-r1[0]*r2[2],r1[0]*r2[1]-r1[1]*r2[0]];
+  // OpenCV camera -> three camera: flip Y and Z
+  const m=new THREE.Matrix4().set(r1[0],r2[0],r3[0],t[0], -r1[1],-r2[1],-r3[1],-t[1], -r1[2],-r2[2],-r3[2],-t[2], 0,0,0,1);
+  return {m,fovY:2*Math.atan(cy/f)*180/Math.PI};
+}
+
+// ---------- camera loop ----------
+const scan=document.createElement('canvas'),sx=scan.getContext('2d',{willReadFrequently:true});
+let running=false,stream=null;
+async function startCam(){
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}},audio:false})}
+  catch(e){$('status').textContent='No pude abrir la cámara ('+e.name+'). Revisa el permiso de cámara para Safari en Ajustes.';return}
+  video.srcObject=stream;await video.play();running=true;$('hint').hidden=true;$('camBtn').textContent='Detener cámara';
+  $('status').textContent='Buscando un QR…';requestAnimationFrame(loop);
+}
+function stopCam(){running=false;stream?.getTracks().forEach(t=>t.stop());video.srcObject=null;anchor.visible=false;renderer.clear();$('hint').hidden=false;$('camBtn').textContent='Activar cámara';$('status').textContent='Cámara detenida.'}
+$('camBtn').onclick=()=>running?stopCam():startCam();
+
+async function onCode(text){
+  const id=(text.split('#')[1]||text).trim();
+  if(id===currentId||id===loadingId)return;
+  loadingId=id;const it=await findItem(id);
+  try{if(it)await loadContent(it);else noContent(text)}catch(e){noContent('Error al cargar: '+e.message)}
+  currentId=id;loadingId=null;
+  $('status').innerHTML=it?'QR detectado: <b>'+esc(it.name)+'</b>':'Este QR no tiene contenido asignado.';
+}
+let appear=0;
+function loop(ts){
+  if(!running)return;
+  const W=video.videoWidth,H=video.videoHeight;
+  if(W&&H){
+    if(gl.width!==W||gl.height!==H){renderer.setSize(W,H,false);$('stage').style.aspectRatio=W+'/'+H}
+    const k=Math.min(1,720/Math.max(W,H)),w=Math.round(W*k),h=Math.round(H*k);
+    if(scan.width!==w){scan.width=w;scan.height=h}
+    sx.drawImage(video,0,0,w,h);
+    const code=jsQR(sx.getImageData(0,0,w,h).data,w,h,{inversionAttempts:'dontInvert'});
+    if(code){
+      const L=code.location,c=[L.topLeftCorner,L.topRightCorner,L.bottomRightCorner,L.bottomLeftCorner].map(p=>[p.x/k,p.y/k]);
+      const p=pose(c,W,H);
+      if(Math.abs(cam.fov-p.fovY)>.01||cam.aspect!==W/H){cam.fov=p.fovY;cam.aspect=W/H;cam.updateProjectionMatrix()}
+      p.m.decompose(tpos,tquat,scl);
+      if(!havePose||ts-lastSeen>500){pos.copy(tpos);quat.copy(tquat);appear=ts}else{pos.lerp(tpos,.55);quat.slerp(tquat,.55)}
+      havePose=true;lastSeen=ts;onCode(code.data);
+    }
+    const vis=havePose&&ts-lastSeen<450&&content;
+    anchor.visible=!!vis;
+    if(vis){
+      anchor.matrix.compose(pos,quat,new THREE.Vector3(1,1,1));
+      const a=Math.min(1,(ts-appear)/350),e=1-(1-a)**3;content.scale.setScalar(Math.max(.01,e));
+      spin&&spin(ts/1000);
+    }else if(havePose&&ts-lastSeen>1500&&currentId){$('status').textContent='Buscando un QR…'}
+    renderer.render(scene,cam);
+  }
+  requestAnimationFrame(loop);
+}
+
+// opened from a QR scanned with the iPhone camera
+if(location.hash.length>1){const id=location.hash.slice(1);findItem(id).then(it=>{$('status').innerHTML=it?'Abriste el QR de <b>'+esc(it.name)+'</b>. Toca "Activar cámara" y apúntale al código.':'Toca "Activar cámara" y apunta al QR.'})}
+renderList();
+</script>
+</body>
+</html>
