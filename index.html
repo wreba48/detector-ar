@@ -20,7 +20,8 @@ main{max-width:900px;margin:auto;padding:12px 16px 40px}
 #stage{position:relative;border-radius:18px;overflow:hidden;background:radial-gradient(circle at 50% 40%,#123352,#06121f 70%);aspect-ratio:3/4;max-height:70vh;width:100%;display:grid;place-items:center;border:1px solid #1d3d5c}
 #stage canvas,#stage video{width:100%;height:100%;object-fit:contain;display:block}
 #stage video{position:absolute;inset:0;object-fit:cover}
-#live{position:absolute;inset:0;object-fit:cover}
+#live{position:absolute;inset:0;object-fit:cover;z-index:0}
+#cv{position:relative;z-index:1}
 #idle{text-align:center;padding:24px;color:var(--dim)}
 #idle svg{width:120px;height:120px;display:block;margin:0 auto 12px}
 .btns{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}
@@ -65,13 +66,12 @@ summary{cursor:pointer;color:var(--ink);font-weight:600}
 <ul id="list"></ul>
 <details>
 <summary>¿Cómo funciona?</summary>
-<p>Usa COCO-SSD, una red neuronal (MobileNet + SSD) que corre con TensorFlow.js directamente en el navegador. Reconoce 80 tipos de objetos comunes. Ninguna foto sale de tu teléfono: todo se procesa localmente.</p>
-<p>La primera vez descarga unos 17 MB del modelo; luego queda en caché.</p>
+<p>Usa EfficientDet-Lite2, una red neuronal que corre con MediaPipe directamente en el navegador. Reconoce 80 tipos de objetos comunes (personas, tazas, botellas, laptops, celulares, sillas, libros, mascotas…); objetos fuera de esa lista no los va a reconocer. Ninguna foto sale de tu teléfono: todo se procesa localmente.</p>
+<p>La primera vez descarga unos 27 MB entre el modelo y el motor de IA; luego queda en caché.</p>
 </details>
 </main>
-<script src="tf.min.js"></script>
-<script src="coco-ssd.min.js"></script>
-<script>
+<script type="module">
+import {FilesetResolver,ObjectDetector} from "./vision_bundle.mjs";
 {
 const ES={person:'persona',bicycle:'bicicleta',car:'carro',motorcycle:'moto',airplane:'avión',bus:'bus',train:'tren',truck:'camión',boat:'bote','traffic light':'semáforo','fire hydrant':'hidrante','stop sign':'señal de pare','parking meter':'parquímetro',bench:'banca',bird:'pájaro',cat:'gato',dog:'perro',horse:'caballo',sheep:'oveja',cow:'vaca',elephant:'elefante',bear:'oso',zebra:'cebra',giraffe:'jirafa',backpack:'mochila',umbrella:'paraguas',handbag:'cartera',tie:'corbata',suitcase:'maleta',frisbee:'frisbee',skis:'esquís',snowboard:'snowboard','sports ball':'pelota',kite:'cometa','baseball bat':'bate','baseball glove':'guante de béisbol',skateboard:'patineta',surfboard:'tabla de surf','tennis racket':'raqueta',bottle:'botella','wine glass':'copa',cup:'taza',fork:'tenedor',knife:'cuchillo',spoon:'cuchara',bowl:'tazón',banana:'guineo',apple:'manzana',sandwich:'sánduche',orange:'naranja',broccoli:'brócoli',carrot:'zanahoria','hot dog':'hot dog',pizza:'pizza',donut:'dona',cake:'pastel',chair:'silla',couch:'sofá','potted plant':'planta',bed:'cama','dining table':'mesa',toilet:'inodoro',tv:'televisor',laptop:'laptop',mouse:'mouse',remote:'control remoto',keyboard:'teclado','cell phone':'celular',microwave:'microondas',oven:'horno',toaster:'tostadora',sink:'lavabo',refrigerator:'refrigeradora',book:'libro',clock:'reloj',vase:'florero',scissors:'tijeras','teddy bear':'peluche','hair drier':'secadora','toothbrush':'cepillo de dientes'};
 const COLORS=['#2ef2c4','#ff4f8b','#ffd23f','#5ab0ff','#b98cff','#ff8a3d'];
@@ -80,35 +80,29 @@ const cv=$('cv'),ctx=cv.getContext('2d'),st=$('status'),bar=$('bar').firstElemen
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let model=null,img=null,dets=[],t0=0,anim=0,liveOn=false,stream=null;
 
-const SIZES={'model.json':527315,'group1-shard1of5':4194304,'group1-shard2of5':4194304,'group1-shard3of5':4194304,'group1-shard4of5':4194304,'group1-shard5of5':1257312};
-const TOTAL=Object.values(SIZES).reduce((a,b)=>a+b,0);
-let done=0;
-const of=window.fetch.bind(window);
-const tick=k=>{done+=SIZES[k];bar.style.width=(100*done/TOTAL)+'%';st.textContent='Cargando el modelo de IA… '+(done/1048576).toFixed(1)+' de '+(TOTAL/1048576).toFixed(0)+' MB'};
-window.fetch=async(u,o)=>{
-  const url=String(u.url||u),k=url.split('/').pop(),m=k.match(/^group1-shard(\d)of5$/);
-  if(m){
-    const r=await of(url.replace(k,'shard'+m[1]+'.txt'),o);
-    if(!r.ok)return r;
-    const s=atob((await r.text()).trim()),b=new Uint8Array(s.length);
-    for(let i=0;i<s.length;i++)b[i]=s.charCodeAt(i);
-    tick(k);
-    return new Response(b.buffer,{status:200,headers:{'Content-Type':'application/octet-stream'}});
-  }
-  const r=await of(u,o);if(SIZES[k]&&r.ok)tick(k);return r;
-};
-
+const MODEL='efficientdet_lite2.tflite';
+async function getModel(){
+  const r=await fetch(MODEL);if(!r.ok)throw new Error('HTTP '+r.status);
+  const total=+r.headers.get('content-length')||12138859,rd=r.body.getReader(),parts=[];let got=0;
+  for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;
+    bar.style.width=(90*got/total)+'%';st.textContent='Descargando el modelo de IA… '+(got/1048576).toFixed(1)+' de '+(total/1048576).toFixed(0)+' MB'}
+  const buf=new Uint8Array(got);let o=0;for(const p of parts){buf.set(p,o);o+=p.length}return buf;
+}
+let mode='IMAGE';
 async function init(){
   try{
-    try{await tf.setBackend('webgl')}catch(e){}
-    await tf.ready();
-    model=await cocoSsd.load({base:'lite_mobilenet_v2',modelUrl:new URL('model/model.json',location.href).href});
+    const [buf,vision]=await Promise.all([getModel(),FilesetResolver.forVisionTasks(new URL('wasm',location.href).href)]);
+    st.textContent='Preparando la IA…';
+    const opts=d=>({baseOptions:{modelAssetBuffer:buf,delegate:d},runningMode:'IMAGE',scoreThreshold:0.3,maxResults:20});
+    try{model=await ObjectDetector.createFromOptions(vision,opts('GPU'))}catch(e){model=await ObjectDetector.createFromOptions(vision,opts('CPU'))}
     bar.style.width='100%';
     st.textContent='Listo. Toma una foto de algo que tengas cerca.';
     setTimeout(()=>{$('bar').style.visibility='hidden'},600);
     if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)$('liveBtn').hidden=false;
   }catch(e){st.textContent='No se pudo cargar el modelo: '+e.message}
 }
+async function setMode(m,th){if(mode!==m){await model.setOptions({runningMode:m,scoreThreshold:th});mode=m}}
+const conv=r=>r.detections.map(d=>({bbox:[d.boundingBox.originX,d.boundingBox.originY,d.boundingBox.width,d.boundingBox.height],class:d.categories[0].categoryName,score:d.categories[0].score}));
 
 function handle(f){
   if(!f)return;
@@ -123,7 +117,8 @@ function handle(f){
     if(!model){st.textContent='El modelo todavía está cargando, espera un momento…';while(!model)await new Promise(r=>setTimeout(r,300))}
     st.textContent='Analizando…';
     await new Promise(r=>setTimeout(r,30));
-    dets=await model.detect(cv,20,0.4);
+    await setMode('IMAGE',0.3);
+    dets=conv(model.detect(cv));
     showList();t0=performance.now();cancelAnimationFrame(anim);loop();
   };
   im.onerror=()=>{st.textContent='No pude abrir esa imagen. Prueba con otra.'};
@@ -198,22 +193,27 @@ function loop(){
 async function startLive(){
   try{
     stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});
-  }catch(e){st.textContent='Este visor no permite usar la cámara en vivo. Usa "Tomar foto y detectar".';$('liveBtn').hidden=true;return}
-  cancelAnimationFrame(anim);liveOn=true;video.srcObject=stream;video.hidden=false;await video.play();
+  }catch(e){st.textContent='No pude abrir la cámara ('+e.name+'). Revisa el permiso de cámara de Safari o usa "Tomar foto y detectar".';$('liveBtn').hidden=true;return}
+  cancelAnimationFrame(anim);img=null;liveOn=true;video.srcObject=stream;video.hidden=false;await video.play();
   $('idle').hidden=true;cv.hidden=false;cv.style.position='absolute';cv.style.inset='0';cv.style.objectFit='cover';
   $('liveBtn').textContent='Detener en vivo';t0=performance.now();
-  const tick=async()=>{
+  const loopLive=async()=>{
     if(!liveOn)return;
-    if(cv.width!==video.videoWidth){cv.width=video.videoWidth;cv.height=video.videoHeight;$('stage').style.aspectRatio=cv.width+'/'+cv.height}
-    const r=await model.detect(video,10,0.5);
-    if(!liveOn)return;dets=r;showList();
-    ctx.clearRect(0,0,cv.width,cv.height);drawAR(1e4,null,cv.width,cv.height);
-    requestAnimationFrame(tick);
-  };tick();
+    try{
+      if(video.videoWidth&&video.readyState>=2){
+        if(cv.width!==video.videoWidth){cv.width=video.videoWidth;cv.height=video.videoHeight;$('stage').style.aspectRatio=cv.width+'/'+cv.height}
+        await setMode('VIDEO',0.4);
+        const r=conv(model.detectForVideo(video,performance.now()));
+        if(!liveOn)return;dets=r;showList();
+        ctx.clearRect(0,0,cv.width,cv.height);drawAR(performance.now()-t0+5000,null,cv.width,cv.height);
+      }
+    }catch(e){st.textContent='Error en modo en vivo: '+e.message}
+    requestAnimationFrame(loopLive);
+  };loopLive();
 }
 function stopLive(){
   if(!liveOn)return;liveOn=false;stream&&stream.getTracks().forEach(t=>t.stop());video.hidden=true;
-  cv.style.position='';cv.style.objectFit='';$('liveBtn').textContent='Modo en vivo';
+  cv.style.position='';cv.style.inset='';cv.style.objectFit='';ctx.clearRect(0,0,cv.width,cv.height);if(!img){cv.hidden=true;$('idle').hidden=false}$('liveBtn').textContent='Modo en vivo';
 }
 $('liveBtn').onclick=()=>{if(!model)return;liveOn?stopLive():startLive()};
 
