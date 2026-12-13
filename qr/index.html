@@ -50,9 +50,9 @@ label.f{display:block;margin:10px 0 4px;color:var(--dim);font-size:14px}
 <script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/addons/"}}</script>
 </head>
 <body>
-<header><h1>QR AR</h1><a href="../">Ir al detector de objetos</a><small style="color:var(--dim);margin-left:auto">versión 4</small></header>
+<header><h1>QR AR</h1><a href="../" id="dlink">Ir al detector de objetos</a><small style="color:var(--dim);margin-left:auto">versión 5</small></header>
 <main>
-<nav><button id="tabScan" class="on">Escanear</button><button id="tabLib">Mis contenidos</button></nav>
+<nav id="nav" hidden><button id="tabScan" class="on">Escanear</button><button id="tabLib">Mis contenidos</button></nav>
 
 <section id="vScan">
   <div id="stage">
@@ -101,7 +101,8 @@ label.f{display:block;margin:10px 0 4px;color:var(--dim);font-size:14px}
       <input type="text" id="ghtok" placeholder="github_pat_…" autocomplete="off" autocapitalize="off" spellcheck="false">
       <div class="row"><button class="pri" id="ghsave" style="flex:1">Conectar GitHub</button></div>
     </div>
-    <div id="ghout"><button id="ghoff">Desconectar</button></div>
+    <div id="ghout"><button id="ghoff">Desconectar GitHub</button></div>
+    <div class="row"><button id="ownoff" class="danger">Salir del modo editor en este teléfono</button></div>
   </div>
 </section>
 </main>
@@ -124,13 +125,20 @@ const allItems=()=>tx('readonly',s=>s.getAll());
 const putItem=it=>tx('readwrite',s=>s.put(it));
 const delItem=id=>tx('readwrite',s=>s.delete(id));
 const DEMOS=[{id:'demo-3d',name:'Demo 3D: planeta',type:'demo3d',size:1.4},{id:'demo-2d',name:'Demo 2D: tarjeta',type:'demo2d',size:1.8}];
-let sharedP=null,sharedAt=0;
-function shared(force){if(force||!sharedP||Date.now()-sharedAt>60000){sharedAt=Date.now();sharedP=fetch('content/index.json?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.json():[]).catch(()=>[])}return sharedP}
+const safeId=id=>/^[a-z0-9]{4,32}$/.test(id);
+async function sharedMeta(id){if(!safeId(id))return null;try{const r=await fetch('content/'+id+'.json?t='+Date.now(),{cache:'no-store'});return r.ok?await r.json():null}catch(e){return null}}
 async function findItem(id){
   const d=DEMOS.find(x=>x.id===id);if(d)return d;
-  const sh=(await shared()).find(x=>x.id===id)||(await shared(true)).find(x=>x.id===id);
+  const sh=await sharedMeta(id);
   if(sh){const r=await fetch('content/'+sh.file);if(!r.ok)throw new Error('archivo no encontrado');return {...sh,blob:await r.blob(),shared:true}}
   try{return (await allItems()).find(x=>x.id===id)}catch(e){return null}
+}
+// owner only: list shared items through the GitHub API
+async function sharedList(){
+  if(!tok())return [];
+  try{const dir=await gh('contents/qr/content?ref=main')||[];
+    const metas=await Promise.all(dir.filter(f=>/^[a-z0-9]+\.json$/.test(f.name)).map(f=>sharedMeta(f.name.slice(0,-5))));
+    return metas.filter(Boolean)}catch(e){return []}
 }
 // ---------- GitHub publishing ----------
 const GH={owner:location.hostname.split('.')[0],repo:location.pathname.split('/')[1]||'detector-ar'};
@@ -145,14 +153,12 @@ async function gh(path,opt={}){
 }
 const b64=blob=>new Promise((ok,ko)=>{const f=new FileReader();f.onload=()=>ok(String(f.result).split(',')[1]);f.onerror=()=>ko(f.error);f.readAsDataURL(blob)});
 const post=(path,body,method='POST')=>gh(path,{method,body:JSON.stringify(body)});
-// one commit with the Git Data API: works for big files and keeps index.json in step
-async function commit(msg,changes,mut){
+// one commit with the Git Data API: works for big files
+async function commit(msg,changes){
   for(let i=0;i<3;i++){
     const head=(await gh('git/ref/heads/main')).object.sha;
     const base=(await gh('git/commits/'+head)).tree.sha;
-    const cur=await gh('contents/qr/content/index.json?ref='+head);
-    const list=cur?JSON.parse(decodeURIComponent(escape(atob(cur.content.replace(/\n/g,''))))):[];
-    const tree=await post('git/trees',{base_tree:base,tree:[...changes,{path:'qr/content/index.json',mode:'100644',type:'blob',content:JSON.stringify(mut(list),null,1)+'\n'}]});
+    const tree=await post('git/trees',{base_tree:base,tree:changes});
     const c=await post('git/commits',{message:msg,tree:tree.sha,parents:[head]});
     try{await post('git/refs/heads/main',{sha:c.sha},'PATCH');return}catch(e){if(i===2)throw e}
   }
@@ -163,14 +169,18 @@ async function publish(it,step=()=>{}){
   step('Subiendo archivo…');
   const blob=await post('git/blobs',{content:await b64(it.blob),encoding:'base64'});
   step('Guardando…');
-  await commit('Publicar '+it.name,[{path:'qr/content/'+file,mode:'100644',type:'blob',sha:blob.sha}],
-    l=>[...l.filter(x=>x.id!==it.id),{id:it.id,name:it.name,type:it.type,size:it.size,file,created:it.created||Date.now()}]);
+  const meta={id:it.id,name:it.name,type:it.type,size:it.size,file,created:it.created||Date.now()};
+  await commit('Publicar contenido',[{path:'qr/content/'+file,mode:'100644',type:'blob',sha:blob.sha},{path:'qr/content/'+it.id+'.json',mode:'100644',type:'blob',content:JSON.stringify(meta)+'\n'}]);
 }
 async function unpublish(it){
-  await commit('Quitar '+it.name,[{path:'qr/content/'+it.file,mode:'100644',type:'blob',sha:null}],l=>l.filter(x=>x.id!==it.id));
+  await commit('Quitar contenido',[{path:'qr/content/'+it.file,mode:'100644',type:'blob',sha:null},{path:'qr/content/'+it.id+'.json',mode:'100644',type:'blob',sha:null}]);
 }
+// ---------- owner vs visitor ----------
+// visitors only get the scanner; the owner opens ?editar once, then stays in owner mode on this phone
+function owner(){try{if(new URLSearchParams(location.search).has('editar'))localStorage.setItem('qrar-owner','1');return !!tok()||localStorage.getItem('qrar-owner')==='1'}catch(e){return false}}
+$('nav').hidden=!owner();$('dlink').hidden=!owner();
 // ---------- tabs ----------
-function tab(lib){$('vLib').hidden=!lib;$('vScan').hidden=lib;$('tabLib').classList.toggle('on',lib);$('tabScan').classList.toggle('on',!lib);if(lib)renderList()}
+function tab(lib){if(lib&&!owner())lib=false;$('vLib').hidden=!lib;$('vScan').hidden=lib;$('tabLib').classList.toggle('on',lib);$('tabScan').classList.toggle('on',!lib);if(lib)renderList()}
 $('tabScan').onclick=()=>tab(false);$('tabLib').onclick=()=>tab(true);
 
 // ---------- library UI ----------
@@ -184,7 +194,7 @@ $('save').onclick=async()=>{
   if(!f){$('msg').textContent='Elige un archivo primero.';return}
   if(newType==='model'&&!/\.glb$/i.test(f.name)){$('msg').textContent='Para 3D usa un archivo .glb.';return}
   if(newType==='video'&&f.size>25*1048576&&tok()&&$('pubnow').checked){$('msg').textContent='El video pesa '+(f.size/1048576).toFixed(0)+' MB. Para compartirlo usa uno de hasta 25 MB (más corto o en menor calidad).';return}
-  const id=Math.random().toString(36).slice(2,8);
+  const id=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>'abcdefghijklmnopqrstuvwxyz0123456789'[b%36]).join('');
   const it={id,name,type:newType,size:+$('sz').value,blob:f,created:Date.now()};
   if(tok()&&$('pubnow').checked){$('save').disabled=true;$('save').textContent='Publicando…';
     try{await publish(it,t=>$('save').textContent=t);note('"'+name+'" publicado para todos. GitHub tarda 1 o 2 minutos en actualizar el sitio.')}catch(e){$('msg').textContent='No se pudo publicar: '+e.message+'. Lo guardé solo en este teléfono.';await putItem(it).catch(()=>{})}
@@ -195,7 +205,7 @@ $('save').onclick=async()=>{
 };
 async function renderList(){
   let mine=[];try{mine=await allItems()}catch(e){}
-  const sh=await shared(true),T=!!tok();
+  const sh=await sharedList(),T=!!tok();
   mine=mine.filter(m=>!sh.some(x=>x.id===m.id)).sort((a,b)=>b.created-a.created);
   const label=t=>({image:'Imagen 2D',video:'Video',model:'Modelo 3D',demo3d:'Demo 3D',demo2d:'Demo 2D'})[t];
   const row=(it,kind)=>`<div class="item"><div class="nm">${esc(it.name)}<small>${label(it.type)} · ${it.size}x · ${kind==='sh'?'<b style="color:var(--acc)">Compartido</b>':kind==='me'?'Solo en este teléfono':'Incluido'}</small></div><button data-qr="${esc(it.id)}">Ver QR</button>${kind==='me'&&T?`<button data-pub="${esc(it.id)}">Publicar para todos</button>`:''}${kind==='me'?`<button class="danger" data-del="${esc(it.id)}">Borrar</button>`:''}${kind==='sh'&&T?`<button class="danger" data-unpub="${esc(it.id)}">Dejar de compartir</button>`:''}</div>`;
@@ -210,7 +220,7 @@ $('items').onclick=async e=>{
   if(ds.pub){const it=(await allItems()).find(x=>x.id===ds.pub);e.target.disabled=true;e.target.textContent='Publicando…';
     try{await publish(it,t=>e.target.textContent=t);await delItem(it.id);$('msg').textContent='';note('"'+it.name+'" ya es público. GitHub tarda 1 o 2 minutos en actualizar el sitio.')}catch(err){note('No se pudo publicar: '+err.message)}renderList()}
   if(ds.unpub){if(!ds.sure){ds.sure=1;e.target.textContent='¿Seguro? Toca otra vez';return}
-    const it=(await shared(true)).find(x=>x.id===ds.unpub);e.target.disabled=true;e.target.textContent='Quitando…';
+    const it=await sharedMeta(ds.unpub);e.target.disabled=true;e.target.textContent='Quitando…';
     try{await unpublish(it);note('"'+it.name+'" ya no está compartido.')}catch(err){note('No se pudo quitar: '+err.message)}renderList()}
 };
 const note=t=>{$('note').textContent=t;$('note').hidden=!t;if(t)$('note').scrollIntoView({behavior:'smooth',block:'center'})};
@@ -221,6 +231,7 @@ $('ghsave').onclick=async()=>{
   renderList();
 };
 $('ghoff').onclick=()=>{try{localStorage.removeItem('qrar-gh')}catch(e){}renderList()};
+$('ownoff').onclick=()=>{try{localStorage.removeItem('qrar-gh');localStorage.removeItem('qrar-owner')}catch(e){}location.href=location.pathname};
 function qrPNG(text,name){
   const q=qrcode(0,'M');q.addData(text);q.make();
   const n=q.getModuleCount(),cell=12,m=4,W=(n+m*2)*cell,c=document.createElement('canvas');
@@ -397,7 +408,7 @@ async function fromLink(){
 }
 window.addEventListener('hashchange',fromLink);
 fromLink();
-renderList();
+if(owner())renderList();
 </script>
 </body>
 </html>
