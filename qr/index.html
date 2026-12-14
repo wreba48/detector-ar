@@ -21,7 +21,7 @@ button,label.btn{font:600 16px Inter,sans-serif;min-height:46px;padding:0 18px;b
 button.on,.pri{background:var(--acc);color:#04241c;border-color:var(--acc)}
 .danger{color:var(--hot)}
 button:focus-visible,label.btn:focus-within,input:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
-#stage{position:relative;border-radius:18px;overflow:hidden;background:radial-gradient(circle at 50% 40%,#123352,#06121f 70%);aspect-ratio:3/4;max-height:72vh;width:100%;border:1px solid #1d3d5c;display:grid;place-items:center}
+#stage{position:relative;border-radius:18px;overflow:hidden;background:radial-gradient(circle at 50% 40%,#123352,#06121f 70%);aspect-ratio:3/4;max-height:72vh;width:100%;border:1px solid #1d3d5c;display:grid;place-items:center;touch-action:none;-webkit-user-select:none;user-select:none}
 #stage video,#stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #gl{z-index:1;pointer-events:none}
 #hint{position:relative;z-index:2;text-align:center;color:var(--dim);padding:20px}
@@ -50,7 +50,7 @@ label.f{display:block;margin:10px 0 4px;color:var(--dim);font-size:14px}
 <script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/addons/"}}</script>
 </head>
 <body>
-<header><h1>QR AR</h1><a href="../" id="dlink">Ir al detector de objetos</a><small style="color:var(--dim);margin-left:auto">versión 6</small></header>
+<header><h1>QR AR</h1><a href="../" id="dlink">Ir al detector de objetos</a><small style="color:var(--dim);margin-left:auto">versión 7</small></header>
 <main>
 <nav id="nav" hidden><button id="tabScan" class="on">Escanear</button><button id="tabLib">Mis contenidos</button></nav>
 
@@ -260,8 +260,10 @@ let content=null,currentId=null,loadingId=null,lastSeen=0,spin=null;
 const pos=new THREE.Vector3(),quat=new THREE.Quaternion(),tpos=new THREE.Vector3(),tquat=new THREE.Quaternion(),scl=new THREE.Vector3(1,1,1);
 let havePose=false;
 
-let vidEl=null;
-function clearContent(){if(vidEl){vidEl.pause();vidEl.removeAttribute('src');vidEl.load();vidEl=null;$('snd').hidden=true}if(content){up.remove(content);content.traverse(o=>{o.geometry?.dispose();if(o.material){[].concat(o.material).forEach(m=>{m.map?.dispose();m.dispose()})}})}content=null;spin=null}
+let vidEl=null,turn=null,touched=false,selected=false,selRing=null;
+function addSel(g,r){selRing=new THREE.Mesh(new THREE.RingGeometry(r*.92,r,48),new THREE.MeshBasicMaterial({color:0xff4f8b,transparent:true,opacity:.9,side:THREE.DoubleSide,depthTest:false}));selRing.rotation.x=-Math.PI/2;selRing.position.y=0.01;selRing.visible=false;g.add(selRing)}
+function select(on){selected=on;if(selRing)selRing.visible=on;$('status').innerHTML=on?'<b>Modelo seleccionado.</b> Arrastra el dedo para girarlo. Toca fuera del modelo para soltarlo.':'Toca el modelo 3D para seleccionarlo y girarlo.'}
+function clearContent(){turn=null;touched=false;selected=false;selRing=null;if(vidEl){vidEl.pause();vidEl.removeAttribute('src');vidEl.load();vidEl=null;$('snd').hidden=true}if(content){up.remove(content);content.traverse(o=>{o.geometry?.dispose();if(o.material){[].concat(o.material).forEach(m=>{m.map?.dispose();m.dispose()})}})}content=null;spin=null}
 function frame2D(tex,aspect,size){
   const g=new THREE.Group(),w=aspect>=1?size:size*aspect,h=aspect>=1?size/aspect:size;
   const back=new THREE.Mesh(new THREE.PlaneGeometry(w+0.08,h+0.08),new THREE.MeshBasicMaterial({color:0x2ef2c4,side:THREE.DoubleSide}));
@@ -284,9 +286,9 @@ function demoPlanet(size){
   const p=new THREE.Mesh(new THREE.IcosahedronGeometry(r,1),new THREE.MeshStandardMaterial({color:0x2ef2c4,flatShading:true,roughness:.5}));
   const ring=new THREE.Mesh(new THREE.TorusGeometry(r*1.6,r*0.08,8,48),new THREE.MeshStandardMaterial({color:0xff4f8b,roughness:.4}));ring.rotation.x=Math.PI/2.4;
   const moon=new THREE.Mesh(new THREE.IcosahedronGeometry(r*0.25,0),new THREE.MeshStandardMaterial({color:0xffd23f,flatShading:true}));moon.position.set(r*2.1,r*0.4,0);
-  const body=new THREE.Group();body.add(p,ring,moon);body.position.y=r*1.4;g.add(body);
+  const body=new THREE.Group();body.add(p,ring,moon);const tg=new THREE.Group();tg.position.y=r*1.4;tg.add(body);g.add(tg);turn=tg;
   const base=new THREE.Mesh(new THREE.CylinderGeometry(size*0.45,size*0.45,0.02,40),new THREE.MeshBasicMaterial({color:0x2ef2c4,transparent:true,opacity:.35}));g.add(base);
-  spin=t=>{body.rotation.y=t*0.8;body.position.y=r*1.4+Math.sin(t*2)*r*0.12};return g;
+  spin=t=>{if(!touched)body.rotation.y=t*0.8;body.position.y=Math.sin(t*2)*r*0.12};addSel(g,size*0.55);return g;
 }
 async function loadContent(it){
   clearContent();
@@ -309,11 +311,13 @@ async function loadContent(it){
     const url=URL.createObjectURL(it.blob);const gltf=await new GLTFLoader().loadAsync(url);const m=gltf.scene;
     const box=new THREE.Box3().setFromObject(m),sz=box.getSize(new THREE.Vector3()),k=s/Math.max(sz.x,sz.y,sz.z);
     m.scale.setScalar(k);const b2=new THREE.Box3().setFromObject(m),c=b2.getCenter(new THREE.Vector3());m.position.x-=c.x;m.position.z-=c.z;m.position.y-=b2.min.y;
-    obj=new THREE.Group();obj.add(m);
+    const hh=b2.max.y-b2.min.y,tg=new THREE.Group();tg.position.y=hh/2;m.position.y-=hh/2;tg.add(m);turn=tg;
+    obj=new THREE.Group();obj.add(tg);addSel(obj,s*0.6);
     if(gltf.animations.length){const mix=new THREE.AnimationMixer(m);gltf.animations.forEach(a=>mix.clipAction(a).play());let lt=0;spin=t=>{mix.update(lt?t-lt:0);lt=t}}
-    else spin=t=>{m.rotation.y=t*0.5};
+    else spin=t=>{if(!touched)m.rotation.y=t*0.5};
   }
   content=obj;up.add(obj);
+  if(turn)setTimeout(()=>{if(turn&&!selected)$('status').innerHTML+=' · Tócalo para girarlo.'},600);
   content.scale.setScalar(0.01);
 }
 function noContent(text){
@@ -356,6 +360,30 @@ async function askGyro(){
 }
 let gyroAsked=false;const gyroOnce=()=>{if(!gyroAsked){gyroAsked=true;askGyro()}};
 $('stage').addEventListener('click',gyroOnce);
+// ---------- tap to select a 3D model, drag to turn it ----------
+const ray=new THREE.Raycaster(),ndc=new THREE.Vector2();let drag=null;
+function toNDC(e){ // the canvas is shown with object-fit: cover
+  const r=gl.getBoundingClientRect(),W=gl.width,H=gl.height,k=Math.max(r.width/W,r.height/H);
+  const x=(e.clientX-r.left-(r.width-W*k)/2)/k,y=(e.clientY-r.top-(r.height-H*k)/2)/k;
+  return ndc.set(x/W*2-1,-(y/H*2-1));
+}
+function hitModel(e){if(!turn||!anchor.visible)return false;anchor.updateMatrixWorld(true);ray.setFromCamera(toNDC(e),cam);return ray.intersectObject(turn,true).length>0}
+$('stage').addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY,moved:false};try{$('stage').setPointerCapture(e.pointerId)}catch(_){}});
+$('stage').addEventListener('pointermove',e=>{
+  if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+  if(Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)>8)drag.moved=true;
+  if(selected&&turn&&drag.moved){touched=true;
+    const q=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),dx*0.012);
+    anchor.updateMatrixWorld(true);const pq=turn.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+    const t=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0).applyQuaternion(pq).normalize(),dy*0.012);
+    turn.quaternion.premultiply(q).premultiply(t);}
+  drag.x=e.clientX;drag.y=e.clientY;
+});
+$('stage').addEventListener('pointerup',e=>{
+  if(drag&&!drag.moved&&turn){if(hitModel(e))select(true);else if(selected)select(false)}
+  drag=null;
+});
+$('stage').addEventListener('pointercancel',()=>{drag=null});
 // ---------- camera loop ----------
 const scan=document.createElement('canvas'),sx=scan.getContext('2d',{willReadFrequently:true});
 let running=false,stream=null;
@@ -372,7 +400,7 @@ $('snd').onclick=()=>{if(!vidEl)return;vidEl.muted=!vidEl.muted;vidEl.play().cat
 
 async function onCode(text){
   const id=decodeURIComponent((text.split('#')[1]||text).trim());
-  if(id===currentId){if(!/detectado/.test($('status').textContent)&&content){const it=await findItem(id).catch(()=>null);$('status').innerHTML=it?'QR detectado: <b>'+esc(it.name)+'</b>':'Este QR no está publicado. Si lo guardaste solo en un teléfono, entra a "Mis contenidos" en ese teléfono y toca "Publicar para todos".'}return}
+  if(id===currentId){if(/^(Listo|Cargando|Buscando)/.test($('status').textContent)&&content){const it=await findItem(id).catch(()=>null);$('status').innerHTML=it?'QR detectado: <b>'+esc(it.name)+'</b>':'Este QR no está publicado. Si lo guardaste solo en un teléfono, entra a "Mis contenidos" en ese teléfono y toca "Publicar para todos".'}return}
   if(id===loadingId)return;
   loadingId=id;const it=await findItem(id);
   try{if(it)await loadContent(it);else noContent(text)}catch(e){noContent('Error al cargar: '+e.message)}
