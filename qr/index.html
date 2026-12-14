@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>QR AR</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#06121f">
@@ -46,11 +46,21 @@ label.f{display:block;margin:10px 0 4px;color:var(--dim);font-size:14px}
 #qrbox img{width:min(100%,320px);background:#fff;border-radius:12px;padding:8px}
 #qrbox p{color:var(--dim);font-size:14px}
 [hidden]{display:none!important}
+/* visitors: only the camera, full screen */
+body.vis{background:#000;overflow:hidden}
+body.vis header,body.vis nav,body.vis #vLib{display:none!important}
+body.vis main{padding:0;max-width:none}
+body.vis #stage{position:fixed;inset:0;width:100vw;height:100dvh;max-height:none;aspect-ratio:auto!important;border:0;border-radius:0;background:#000}
+body.vis #status{position:fixed;left:16px;right:16px;bottom:calc(96px + env(safe-area-inset-bottom));z-index:5;text-align:center;color:#fff;text-shadow:0 1px 4px #000;margin:0}
+body.vis.run #status{display:none}
+body.vis .row{position:fixed;left:16px;right:16px;bottom:calc(24px + env(safe-area-inset-bottom));z-index:5;margin:0;justify-content:center}
+body.vis.run #camBtn{display:none}
+body.vis #snd{background:rgba(6,18,31,.7);backdrop-filter:blur(6px)}
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/addons/"}}</script>
 </head>
 <body>
-<header><h1>QR AR</h1><a href="../" id="dlink">Ir al detector de objetos</a><small style="color:var(--dim);margin-left:auto">versión 7</small></header>
+<header><h1>QR AR</h1><a href="../" id="dlink">Ir al detector de objetos</a><small style="color:var(--dim);margin-left:auto">versión 8</small></header>
 <main>
 <nav id="nav" hidden><button id="tabScan" class="on">Escanear</button><button id="tabLib">Mis contenidos</button></nav>
 
@@ -178,7 +188,7 @@ async function unpublish(it){
 // ---------- owner vs visitor ----------
 // visitors only get the scanner; the owner opens ?editar once, then stays in owner mode on this phone
 function owner(){try{if(new URLSearchParams(location.search).has('editar'))localStorage.setItem('qrar-owner','1');return !!tok()||localStorage.getItem('qrar-owner')==='1'}catch(e){return false}}
-$('nav').hidden=!owner();$('dlink').hidden=!owner();
+document.body.classList.toggle('vis',!owner());$('nav').hidden=!owner();$('dlink').hidden=!owner();
 // ---------- tabs ----------
 function tab(lib){if(lib&&!owner())lib=false;$('vLib').hidden=!lib;$('vScan').hidden=lib;$('tabLib').classList.toggle('on',lib);$('tabScan').classList.toggle('on',!lib);if(lib)renderList()}
 $('tabScan').onclick=()=>tab(false);$('tabLib').onclick=()=>tab(true);
@@ -391,10 +401,10 @@ async function startCam(){
   if(running)return;
   try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}},audio:false})}
   catch(e){$('status').textContent=e.name==='NotAllowedError'?'Toca "Activar cámara" y permite el acceso a la cámara.':'No pude abrir la cámara ('+e.name+'). Revisa el permiso de cámara del navegador.';return}
-  video.srcObject=stream;try{await video.play()}catch(e){};running=true;$('hint').hidden=true;$('camBtn').textContent='Detener cámara';
+  video.srcObject=stream;try{await video.play()}catch(e){};running=true;document.body.classList.add('run');$('hint').hidden=true;$('camBtn').textContent='Detener cámara';
   $('status').textContent='Buscando un QR…';requestAnimationFrame(loop);
 }
-function stopCam(){running=false;havePose=false;stream?.getTracks().forEach(t=>t.stop());video.srcObject=null;anchor.visible=false;renderer.clear();$('hint').hidden=false;$('camBtn').textContent='Activar cámara';$('status').textContent='Cámara detenida.'}
+function stopCam(){running=false;document.body.classList.remove('run');havePose=false;stream?.getTracks().forEach(t=>t.stop());video.srcObject=null;anchor.visible=false;renderer.clear();$('hint').hidden=false;$('camBtn').textContent='Activar cámara';$('status').textContent='Cámara detenida.'}
 $('camBtn').onclick=()=>{gyroOnce();running?stopCam():startCam()};
 $('snd').onclick=()=>{if(!vidEl)return;vidEl.muted=!vidEl.muted;vidEl.play().catch(()=>{});$('snd').textContent=vidEl.muted?'Activar sonido':'Silenciar'};
 
