@@ -68,12 +68,13 @@ h1{font:700 36px/1.05 "Chakra Petch",sans-serif;margin:0 0 10px;color:var(--acc)
 </section>
 
 <section id="cam" hidden>
+  <a id="back" hidden href="../qr/" style="position:fixed;top:calc(10px + env(safe-area-inset-top));left:10px;z-index:5;color:#fff;background:rgba(6,18,31,.7);padding:6px 12px;border-radius:999px;font-size:14px;text-decoration:none">← Volver</a>
   <div id="stage">
     <video id="vid" playsinline muted autoplay></video>
     <canvas id="gl"></canvas>
     <img id="frame" alt="">
     <div id="tip">Arrastra con un dedo para mover.<br>Usa dos dedos para agrandar y girar.</div>
-    <div id="loading">Cargando personaje…</div>
+        <div id="loading">Cargando personaje…</div>
   </div>
   <div id="bar">
     <button class="round" id="flip" aria-label="Cambiar cámara"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3l-2-3H9L7 7H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1z"/><path d="M9 13a3 3 0 0 1 5-2.2M15 13a3 3 0 0 1-5 2.2"/><path d="M14 8.5v2.3h-2.3M10 17.5v-2.3h2.3"/></svg></button>
@@ -159,15 +160,33 @@ let mixer=null,clips=[],ci=0,action=null;const clock=new THREE.Clock();
 $('frame').src=CFG.marco;
 const frameImg=new Image();frameImg.src=CFG.marco;
 
-let modelReady=new GLTFLoader().loadAsync(CFG.modelo).then(g=>{
-  const m=g.scene;const box=new THREE.Box3().setFromObject(m),size=box.getSize(new THREE.Vector3()),ctr=box.getCenter(new THREE.Vector3());
+// content: ?c=<id> uses something published from the QR page; otherwise the sample character
+const cid=params.get('c');const safeId=/^[a-z0-9]{4,32}$/.test(cid||'');
+let vidTex=null;
+function placeObj(m,box){const size=box.getSize(new THREE.Vector3()),ctr=box.getCenter(new THREE.Vector3());
   const k=(visH*0.32)/Math.max(size.y,size.x*0.8,1e-6);m.scale.setScalar(k);
-  m.position.set(-ctr.x*k,-box.min.y*k-visH*0.21,-ctr.z*k); // feet a bit below the holder's center
-  holder.add(m);
+  m.position.set(-ctr.x*k,-box.min.y*k-visH*0.21,-ctr.z*k);holder.add(m)}
+function plane(tex,aspect){const h=1,w=h*aspect;
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:tex,transparent:true,side:THREE.DoubleSide,toneMapped:false}));
+  const g=new THREE.Group();m.position.y=h/2;g.add(m);placeObj(g,new THREE.Box3(new THREE.Vector3(-w/2,0,0),new THREE.Vector3(w/2,h,0)))}
+function loadGlb(src){return new GLTFLoader().loadAsync(src).then(g=>{
+  const m=g.scene;placeObj(m,new THREE.Box3().setFromObject(m));
   clips=g.animations||[];
-  if(clips.length){mixer=new THREE.AnimationMixer(m);const pref=['Idle','Wave','Dance'];ci=Math.max(0,clips.findIndex(c=>pref.includes(c.name)));play(ci)}
-  $('pose').hidden=clips.length<2;$('loading').hidden=true;
-}).catch(e=>{$('loading').textContent='No pude cargar el personaje ('+CFG.modelo+').';console.error(e)});
+  if(clips.length){mixer=new THREE.AnimationMixer(m);const pref=['Idle','Wave','Dance'];ci=Math.max(0,clips.findIndex(c=>pref.includes(c.name)));play(ci)}})}
+async function loadContent(){
+  if(!cid||!safeId)return loadGlb(CFG.modelo);
+  const r=await fetch('../qr/content/'+cid+'.json',{cache:'no-store'});if(!r.ok)throw new Error('contenido no publicado');
+  const it=await r.json(),src='../qr/content/'+it.file;
+  if(it.type==='model')return loadGlb(src);
+  if(it.type==='image'){const t=await new THREE.TextureLoader().loadAsync(src);t.colorSpace=THREE.SRGBColorSpace;return plane(t,t.image.width/t.image.height)}
+  if(it.type==='video'){const v=document.createElement('video');v.muted=true;v.loop=true;v.playsInline=true;v.setAttribute('playsinline','');v.src=src;
+    await new Promise((ok,ko)=>{v.onloadedmetadata=ok;v.onerror=()=>ko(new Error('video no compatible'))});v.play().catch(()=>{});vidTex=v;
+    const t=new THREE.VideoTexture(v);t.colorSpace=THREE.SRGBColorSpace;return plane(t,v.videoWidth/v.videoHeight)}
+  throw new Error('tipo desconocido');
+}
+let modelReady=loadContent().then(()=>{$('pose').hidden=clips.length<2;$('loading').hidden=true})
+  .catch(e=>{$('loading').textContent='No pude cargar el contenido ('+e.message+').';console.error(e)});
+if(cid){$('back').href='../qr/#'+encodeURIComponent(cid);$('back').hidden=false}
 function play(i){const a=mixer.clipAction(clips[i]);a.reset().fadeIn(.3).play();if(action&&action!==a)action.fadeOut(.3);action=a}
 $('pose').onclick=()=>{if(!mixer)return;ci=(ci+1)%clips.length;if(clips[ci].name==='Death')ci=(ci+1)%clips.length;play(ci)};
 
@@ -191,6 +210,7 @@ async function openCam(){
 }
 $('go').onclick=async()=>{$('err').textContent='';$('start').hidden=true;$('cam').hidden=false;layout();
   if(await openCam()){requestAnimationFrame(loop);setTimeout(()=>$('tip').style.opacity=0,5000)}};
+if(cid)$('go').click();
 $('flip').onclick=()=>{facing=facing==='user'?'environment':'user';openCam()};
 
 function loop(){if($('cam').hidden&&$('res').hidden)return;mixer?.update(clock.getDelta());renderer.render(scene,cam3);requestAnimationFrame(loop)}
@@ -200,7 +220,7 @@ const pts=new Map();let g0=null,lastTap=0;
 const worldPerPx=()=>visH/stage.clientHeight;
 function two(){const [a,b]=[...pts.values()];return{d:Math.hypot(b.x-a.x,b.y-a.y),ang:Math.atan2(b.y-a.y,b.x-a.x),mx:(a.x+b.x)/2,my:(a.y+b.y)/2}}
 function begin(){g0={px:holder.position.x,py:holder.position.y,s:holder.scale.x,r:holder.rotation.y,p:[...pts.values()][0]&&{...[...pts.values()][0]},t:pts.size>=2?two():null}}
-stage.addEventListener('pointerdown',e=>{stage.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});begin();
+stage.addEventListener('pointerdown',e=>{vidTex?.paused&&vidTex.play().catch(()=>{});stage.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});begin();
   if(pts.size===1){const now=Date.now();if(now-lastTap<300)reset();lastTap=now}});
 stage.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});const k=worldPerPx();
   if(pts.size===1&&g0.p){const p=[...pts.values()][0];holder.position.x=g0.px+(p.x-g0.p.x)*k;holder.position.y=g0.py-(p.y-g0.p.y)*k}
