@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Detector AR</title>
+<title>Mis apps AR</title>
 <meta name="claude:search" content="Demo de realidad aumentada que detecta objetos cotidianos en una foto tomada con la cámara del celular. Marca cada objeto con esquinas tipo visor y una etiqueta flotante con su nombre en español y el porcentaje de confianza. Estilo HUD oscuro de ciencia ficción, parecido a un visor de AR o a Google Lens.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#06121f">
@@ -13,6 +13,11 @@
 :root{color-scheme:dark;--bg:#06121f;--panel:#0d2136;--ink:#e8f4ff;--dim:#8fb0cc;--acc:#2ef2c4;--hot:#ff4f8b}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+.hub{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:10px 0 4px}
+.hub a{display:block;padding:14px 16px;border-radius:16px;background:#0d2136;border:1px solid #2ef2c4;color:#e8f4ff;text-decoration:none}
+.hub a b{display:block;font:700 19px "Chakra Petch",sans-serif;color:#2ef2c4}
+.hub a small{color:#8fb0cc;font-size:14px}
+.hub a.here{border-color:#234a6e}
 header{padding:20px 16px 8px;max-width:900px;margin:auto}
 h1{font:700 34px/1.05 "Chakra Petch",sans-serif;margin:0 0 6px;color:var(--acc)}
 header p{margin:0;color:var(--dim);max-width:60ch}
@@ -44,8 +49,13 @@ summary{cursor:pointer;color:var(--ink);font-weight:600}
 </head>
 <body>
 <header>
-<h1>Detector AR</h1>
-<p style="margin:0 0 8px"><a href="qr/" style="color:#ff4f8b;font-weight:600">Nuevo: AR con códigos QR</a></p>
+<h1>Mis apps AR</h1>
+<nav class="hub" aria-label="Menú">
+<a href="foto/"><b>Foto con personaje</b><small>Tómate una foto con un personaje 3D</small></a>
+<a href="qr/"><b>AR con QR</b><small>Escanea un QR y aparece tu contenido</small></a>
+<a href="#det" class="here"><b>Detector de objetos</b><small>Esta página</small></a>
+</nav>
+<h2 id="det" style="font:700 22px 'Chakra Petch',sans-serif;margin:14px 0 4px">Detector de objetos</h2>
 <p>Apunta la cámara a cualquier objeto: una taza, tu laptop, una silla, una persona. La IA lo reconoce en tu propio teléfono y le pone una etiqueta flotante encima.</p>
 </header>
 <main>
