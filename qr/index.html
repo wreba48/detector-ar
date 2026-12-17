@@ -61,7 +61,7 @@ body.vis #snd{background:rgba(6,18,31,.7);backdrop-filter:blur(6px)}
 <script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/addons/"}}</script>
 </head>
 <body>
-<header><h1>QR AR</h1><a href="../" id="dlink">← Inicio (todas las apps)</a><small style="color:var(--dim);margin-left:auto">versión 9</small></header>
+<header><h1>QR AR</h1><a href="./" id="dlink">Salir del editor</a><small style="color:var(--dim);margin-left:auto">versión 10</small></header>
 <main>
 <nav id="nav" hidden><button id="tabScan" class="on">Escanear</button><button id="tabLib">Mis contenidos</button></nav>
 
@@ -114,7 +114,7 @@ body.vis #snd{background:rgba(6,18,31,.7);backdrop-filter:blur(6px)}
       <div class="row"><button class="pri" id="ghsave" style="flex:1">Conectar GitHub</button></div>
     </div>
     <div id="ghout"><button id="ghoff">Desconectar GitHub</button></div>
-    <div class="row"><button id="ownoff" class="danger">Salir del modo editor en este teléfono</button></div>
+    <div class="row"><button id="ownoff" class="danger">Salir del editor</button></div>
   </div>
 </section>
 </main>
@@ -188,8 +188,8 @@ async function unpublish(it){
   await commit('Quitar contenido',[{path:'qr/content/'+it.file,mode:'100644',type:'blob',sha:null},{path:'qr/content/'+it.id+'.json',mode:'100644',type:'blob',sha:null}]);
 }
 // ---------- owner vs visitor ----------
-// visitors only get the scanner; the owner opens ?editar once, then stays in owner mode on this phone
-function owner(){try{if(new URLSearchParams(location.search).has('editar'))localStorage.setItem('qrar-owner','1');return !!tok()||localStorage.getItem('qrar-owner')==='1'}catch(e){return false}}
+// everyone gets only the scanner; the editor appears only when the address ends in ?editar
+function owner(){return new URLSearchParams(location.search).has('editar')}
 document.body.classList.toggle('vis',!owner());$('nav').hidden=!owner();$('dlink').hidden=!owner();
 // ---------- tabs ----------
 function tab(lib){if(lib&&!owner())lib=false;$('vLib').hidden=!lib;$('vScan').hidden=lib;$('tabLib').classList.toggle('on',lib);$('tabScan').classList.toggle('on',!lib);if(lib)renderList()}
@@ -243,7 +243,7 @@ $('ghsave').onclick=async()=>{
   renderList();
 };
 $('ghoff').onclick=()=>{try{localStorage.removeItem('qrar-gh')}catch(e){}renderList()};
-$('ownoff').onclick=()=>{try{localStorage.removeItem('qrar-gh');localStorage.removeItem('qrar-owner')}catch(e){}location.href=location.pathname};
+$('ownoff').onclick=()=>{location.href=location.pathname};
 function qrPNG(text,name){
   const q=qrcode(0,'M');q.addData(text);q.make();
   const n=q.getModuleCount(),cell=12,m=4,W=(n+m*2)*cell,c=document.createElement('canvas');
