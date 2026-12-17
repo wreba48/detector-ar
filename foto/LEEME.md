@@ -1,7 +1,6 @@
 # Foto con personaje AR
 
-- Visitantes: https://wreba48.github.io/detector-ar/foto/ (pon este enlace en el QR del stand).
-- Pantalla del stand con el contador y el QR: https://wreba48.github.io/detector-ar/foto/?stand
+- Se abre desde el botón "Tómate una foto" de la cámara del QR, con el mismo contenido de ese QR. El contador se ve en el editor (qr/?editar, pestaña Contador).
 - Para cambiar personaje, marco o nombre del evento edita `config.js`.
   - Personaje: un archivo `.glb` (por ejemplo de Poly Pizza o Sketchfab). Si trae animaciones, el botón de la derecha las va cambiando.
   - Marco: PNG de 1080 x 1920 px con el centro transparente.

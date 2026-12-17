@@ -44,15 +44,6 @@ h1{font:700 36px/1.05 "Chakra Petch",sans-serif;margin:0 0 10px;color:var(--acc)
 #res .row>*{flex:1 1 150px}
 #res p{margin:0;color:var(--dim);font-size:14px;max-width:420px;text-align:center}
 #resCount{font:700 20px "Chakra Petch",sans-serif;color:var(--acc)!important}
-/* stand */
-#stand{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2vmin;padding:3vmin;background:radial-gradient(circle at 50% 35%,#123352,#06121f 70%);text-align:center}
-#stand h1{font-size:7vmin}
-#standNum{font:700 26vmin/1 "Chakra Petch",sans-serif;color:var(--acc)}
-#standLbl{font:700 6vmin/1 "Chakra Petch",sans-serif}
-#standTot{color:var(--dim);font-size:3.2vmin}
-#standQr{background:#fff;border-radius:2vmin;padding:1.5vmin;width:min(38vmin,320px)}
-#standQr canvas{width:100%;display:block;image-rendering:pixelated}
-#standHint{font-size:3.4vmin;color:var(--ink)}
 </style>
 <script type="importmap">{"imports":{"three":"../qr/lib/three.module.js","three/addons/":"../qr/lib/addons/"}}</script>
 </head>
@@ -90,14 +81,6 @@ h1{font:700 36px/1.05 "Chakra Petch",sans-serif;margin:0 0 10px;color:var(--acc)
   <div class="row"><button id="again">Tomar otra</button></div>
 </section>
 
-<section id="stand" hidden>
-  <h1 id="standEvt"></h1>
-  <div id="standNum">0</div>
-  <div id="standLbl">fotos hoy</div>
-  <div id="standTot"></div>
-  <div id="standQr"></div>
-  <div id="standHint">Escanea y tómate una foto con el personaje</div>
-</section>
 
 <div id="flash"></div>
 
@@ -119,23 +102,6 @@ async function showCount(el){const n=await cGet(keyDay());const m=mine();
 
 const params=new URLSearchParams(location.search);
 document.title=CFG.evento+' · Foto AR';
-
-// ---------- stand screen (?stand) ----------
-if(params.has('stand')){
-  $('start').hidden=true;$('stand').hidden=false;$('standEvt').textContent=CFG.evento;
-  const {default:qrcode}=await import('../qr/lib/qrcode.mjs');
-  const url=new URL('../',location.href).href;const q=qrcode(0,'M');q.addData(url);q.make();
-  const n=q.getModuleCount(),c=document.createElement('canvas');c.width=c.height=n+8;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,n+8,n+8);x.fillStyle='#000';
-  for(let r=0;r<n;r++)for(let k=0;k<n;k++)if(q.isDark(r,k))x.fillRect(k+4,r+4,1,1);$('standQr').append(c);
-  let last=-1;
-  const tick=async()=>{const [d,t]=await Promise.all([cGet(keyDay()),cGet(keyTot())]);
-    if(d!=null){$('standNum').textContent=fmt(d);$('standLbl').textContent=d===1?'foto hoy':'fotos hoy';
-      if(last>=0&&d>last){$('standNum').animate([{transform:'scale(1.25)'},{transform:'scale(1)'}],{duration:500})}last=d}
-    if(t!=null)$('standTot').textContent=`${fmt(t)} en total`};
-  tick();setInterval(tick,5000);
-  document.addEventListener('click',()=>document.documentElement.requestFullscreen?.().catch(()=>{}));
-  throw 0; // stop here on the stand screen
-}
 
 $('evt').textContent=CFG.evento;
 showCount($('cnt1'));
