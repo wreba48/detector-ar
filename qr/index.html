@@ -45,6 +45,7 @@ label.f{display:block;margin:10px 0 4px;color:var(--dim);font-size:14px}
 #qrbox{text-align:center}
 #qrbox img{width:min(100%,320px);background:#fff;border-radius:12px;padding:8px}
 #qrbox p{color:var(--dim);font-size:14px}
+#fotoBtn{position:absolute;top:calc(12px + env(safe-area-inset-top));right:12px;z-index:6;padding:7px 13px;border-radius:999px;background:rgba(6,18,31,.75);backdrop-filter:blur(6px);border:1px solid var(--acc);color:#fff;font:600 14px Inter,sans-serif;text-decoration:none}
 [hidden]{display:none!important}
 /* visitors: only the camera, full screen */
 body.vis{background:#000;overflow:hidden}
@@ -60,7 +61,7 @@ body.vis #snd{background:rgba(6,18,31,.7);backdrop-filter:blur(6px)}
 <script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/addons/"}}</script>
 </head>
 <body>
-<header><h1>QR AR</h1><a href="../" id="dlink">← Inicio (todas las apps)</a><small style="color:var(--dim);margin-left:auto">versión 8</small></header>
+<header><h1>QR AR</h1><a href="../" id="dlink">← Inicio (todas las apps)</a><small style="color:var(--dim);margin-left:auto">versión 9</small></header>
 <main>
 <nav id="nav" hidden><button id="tabScan" class="on">Escanear</button><button id="tabLib">Mis contenidos</button></nav>
 
@@ -68,6 +69,7 @@ body.vis #snd{background:rgba(6,18,31,.7);backdrop-filter:blur(6px)}
   <div id="stage">
     <video id="vid" playsinline muted></video>
     <canvas id="gl"></canvas>
+    <a id="fotoBtn" hidden href="../foto/">📸 Tómate una foto</a>
     <div id="hint">
       <svg viewBox="0 0 120 120" fill="none" stroke-width="5" stroke-linecap="round"><path stroke="#2ef2c4" d="M10 34V10h24M86 10h24v24M110 86v24H86M34 110H10V86"/><path stroke="#ff4f8b" d="M36 36h16v16H36zM68 36h16v16H68zM36 68h16v16H36zM68 68h6M80 68h4v6M68 80v4h6"/></svg>
       Apunta la cámara a un código QR
@@ -273,6 +275,7 @@ let havePose=false;
 let vidEl=null,turn=null,touched=false,selected=false,selRing=null;
 function addSel(g,r){selRing=new THREE.Mesh(new THREE.RingGeometry(r*.92,r,48),new THREE.MeshBasicMaterial({color:0xff4f8b,transparent:true,opacity:.9,side:THREE.DoubleSide,depthTest:false}));selRing.rotation.x=-Math.PI/2;selRing.position.y=0.01;selRing.visible=false;g.add(selRing)}
 function select(on){selected=on;if(selRing)selRing.visible=on;$('status').innerHTML=on?'<b>Modelo seleccionado.</b> Arrastra el dedo para girarlo. Toca fuera del modelo para soltarlo.':'Toca el modelo 3D para seleccionarlo y girarlo.'}
+function fotoLink(it,id){const b=$('fotoBtn');if(it&&it.shared){b.href='../foto/?c='+encodeURIComponent(id);b.hidden=false}else b.hidden=true}
 function clearContent(){turn=null;touched=false;selected=false;selRing=null;if(vidEl){vidEl.pause();vidEl.removeAttribute('src');vidEl.load();vidEl=null;$('snd').hidden=true}if(content){up.remove(content);content.traverse(o=>{o.geometry?.dispose();if(o.material){[].concat(o.material).forEach(m=>{m.map?.dispose();m.dispose()})}})}content=null;spin=null}
 function frame2D(tex,aspect,size){
   const g=new THREE.Group(),w=aspect>=1?size:size*aspect,h=aspect>=1?size/aspect:size;
@@ -378,7 +381,7 @@ function toNDC(e){ // the canvas is shown with object-fit: cover
   return ndc.set(x/W*2-1,-(y/H*2-1));
 }
 function hitModel(e){if(!turn||!anchor.visible)return false;anchor.updateMatrixWorld(true);ray.setFromCamera(toNDC(e),cam);return ray.intersectObject(turn,true).length>0}
-$('stage').addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY,moved:false};try{$('stage').setPointerCapture(e.pointerId)}catch(_){}});
+$('stage').addEventListener('pointerdown',e=>{if(e.target.id==='fotoBtn')return;drag={x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY,moved:false};try{$('stage').setPointerCapture(e.pointerId)}catch(_){}});
 $('stage').addEventListener('pointermove',e=>{
   if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
   if(Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)>8)drag.moved=true;
@@ -415,6 +418,7 @@ async function onCode(text){
   loadingId=id;const it=await findItem(id);
   try{if(it)await loadContent(it);else noContent(text)}catch(e){noContent('Error al cargar: '+e.message)}
   currentId=id;loadingId=null;
+  fotoLink(it,id);
   $('status').innerHTML=it?'QR detectado: <b>'+esc(it.name)+'</b>':'Este QR no está publicado. Si lo guardaste solo en un teléfono, entra a "Mis contenidos" en ese teléfono y toca "Publicar para todos".';
 }
 let appear=0,lostMsg=false;
@@ -459,11 +463,13 @@ async function fromLink(){
   let it=null;try{it=await findItem(id)}catch(e){}
   if(!it){$('status').textContent='Este QR no tiene contenido publicado. Toca "Activar cámara" y apunta a otro QR.';return}
   try{loadingId=id;await loadContent(it);currentId=id}catch(e){}finally{loadingId=null}
+  fotoLink(it,id);
   $('hint').innerHTML='<b style="color:#2ef2c4;font-size:20px">'+esc(it.name)+'</b><br>Permite el acceso a la cámara y vuelve a apuntar al mismo código QR para verlo en realidad aumentada.';
   $('status').innerHTML='Listo: <b>'+esc(it.name)+'</b>. Activa la cámara y apunta al QR.';
   startCam();
 }
 window.addEventListener('hashchange',fromLink);
+$('fotoBtn').addEventListener('click',()=>{if(running)stopCam()});
 fromLink();
 if(owner())renderList();
 </script>
