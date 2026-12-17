@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Foto con personaje AR</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#06121f">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#06121f;--panel:#0d2136;--line:#234a6e;--ink:#e8f4ff;--dim:#8fb0cc;--acc:#2ef2c4;--hot:#ff4f8b}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#000;color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button,a.btn{font:600 16px Inter,sans-serif;min-height:48px;padding:0 20px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+.pri{background:var(--acc);color:#04241c;border-color:var(--acc)}
+button:focus-visible,a.btn:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+[hidden]{display:none!important}
+.screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 20px calc(24px + env(safe-area-inset-bottom));text-align:center;background:radial-gradient(circle at 50% 35%,#123352,#06121f 70%)}
+h1{font:700 36px/1.05 "Chakra Petch",sans-serif;margin:0 0 10px;color:var(--acc)}
+.sub{color:var(--dim);margin:0 0 22px;max-width:340px}
+.count{font:700 20px "Chakra Petch",sans-serif;color:var(--ink);margin-top:22px;min-height:30px}
+.count b{color:var(--acc);font-size:28px}
+#err{color:var(--hot);margin-top:14px;max-width:340px}
+/* camera */
+#cam{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;background:#000;padding-top:env(safe-area-inset-top)}
+#stage{position:relative;overflow:hidden;background:#111;touch-action:none;flex:none}
+#stage video,#stage canvas,#stage img{position:absolute;inset:0;width:100%;height:100%}
+#stage video{object-fit:cover}
+#stage video.mirror{transform:scaleX(-1)}
+#stage img{pointer-events:none;z-index:2}
+#gl{z-index:1}
+#tip{position:absolute;left:12px;right:12px;top:22%;z-index:3;text-align:center;color:#fff;font-size:15px;text-shadow:0 1px 4px #000;pointer-events:none;transition:opacity .6s}
+#bar{flex:1;width:100%;display:flex;align-items:center;justify-content:space-around;gap:10px;padding:8px 16px calc(8px + env(safe-area-inset-bottom));min-height:92px}
+#bar button.round{width:56px;height:56px;min-height:0;padding:0;border-radius:50%;background:rgba(13,33,54,.85)}
+#bar svg{width:26px;height:26px}
+#shot{width:76px;height:76px;min-height:0;padding:0;border-radius:50%;background:#fff;border:6px solid var(--acc);box-shadow:0 0 0 3px #000 inset}
+#shot:active{transform:scale(.94)}
+#flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:20;transition:opacity .35s}
+#loading{position:absolute;inset:0;z-index:4;display:grid;place-items:center;color:#fff;background:rgba(0,0,0,.35);font-weight:600}
+/* result */
+#res{position:fixed;inset:0;z-index:10;background:rgba(6,18,31,.97);display:flex;flex-direction:column;align-items:center;padding:calc(14px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));gap:12px;overflow:auto;-webkit-user-select:auto;user-select:auto;-webkit-touch-callout:default}
+#res img{max-height:58vh;max-width:100%;border-radius:12px;box-shadow:0 6px 30px #000}
+#res .row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;width:100%;max-width:420px}
+#res .row>*{flex:1 1 150px}
+#res p{margin:0;color:var(--dim);font-size:14px;max-width:420px;text-align:center}
+#resCount{font:700 20px "Chakra Petch",sans-serif;color:var(--acc)!important}
+/* stand */
+#stand{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2vmin;padding:3vmin;background:radial-gradient(circle at 50% 35%,#123352,#06121f 70%);text-align:center}
+#stand h1{font-size:7vmin}
+#standNum{font:700 26vmin/1 "Chakra Petch",sans-serif;color:var(--acc)}
+#standLbl{font:700 6vmin/1 "Chakra Petch",sans-serif}
+#standTot{color:var(--dim);font-size:3.2vmin}
+#standQr{background:#fff;border-radius:2vmin;padding:1.5vmin;width:min(38vmin,320px)}
+#standQr canvas{width:100%;display:block;image-rendering:pixelated}
+#standHint{font-size:3.4vmin;color:var(--ink)}
+</style>
+<script type="importmap">{"imports":{"three":"../qr/lib/three.module.js","three/addons/":"../qr/lib/addons/"}}</script>
+</head>
+<body>
+
+<section id="start" class="screen">
+  <h1 id="evt">Foto con personaje AR</h1>
+  <p class="sub">Abre la cámara, acomoda al personaje con los dedos y tómate una foto.</p>
+  <button class="pri" id="go" style="min-width:240px">Abrir cámara</button>
+  <div class="count" id="cnt1"></div>
+  <div id="err"></div>
+</section>
+
+<section id="cam" hidden>
+  <div id="stage">
+    <video id="vid" playsinline muted autoplay></video>
+    <canvas id="gl"></canvas>
+    <img id="frame" alt="">
+    <div id="tip">Arrastra con un dedo para mover.<br>Usa dos dedos para agrandar y girar.</div>
+    <div id="loading">Cargando personaje…</div>
+  </div>
+  <div id="bar">
+    <button class="round" id="flip" aria-label="Cambiar cámara"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3l-2-3H9L7 7H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1z"/><path d="M9 13a3 3 0 0 1 5-2.2M15 13a3 3 0 0 1-5 2.2"/><path d="M14 8.5v2.3h-2.3M10 17.5v-2.3h2.3"/></svg></button>
+    <button id="shot" aria-label="Tomar foto"></button>
+    <button class="round" id="pose" aria-label="Cambiar pose"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="4.5" r="2"/><path d="M5 9l7 1 7-1M12 10v5l-4 6M12 15l4 6"/></svg></button>
+  </div>
+</section>
+
+<section id="res" hidden>
+  <p id="resCount"></p>
+  <img id="resImg" alt="Tu foto con el personaje">
+  <div class="row"><button class="pri" id="share">Compartir</button><a class="btn" id="save" download="foto-ar.jpg">Guardar</a></div>
+  <p id="saveTip">En iPhone también puedes mantener presionada la foto y elegir "Guardar en Fotos".</p>
+  <div class="row"><button id="again">Tomar otra</button></div>
+</section>
+
+<section id="stand" hidden>
+  <h1 id="standEvt"></h1>
+  <div id="standNum">0</div>
+  <div id="standLbl">fotos hoy</div>
+  <div id="standTot"></div>
+  <div id="standQr"></div>
+  <div id="standHint">Escanea y tómate una foto con el personaje</div>
+</section>
+
+<div id="flash"></div>
+
+<script type="module">
+import CFG from './config.js?v=1';
+const $=id=>document.getElementById(id);
+const W=1080,H=1920; // photo size (same as the frame PNG)
+
+// ---------- counter (Abacus: free, no account, CORS) ----------
+const C=CFG.contador;
+const today=()=>{const d=new Date();return d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0')};
+const keyDay=()=>`${C.clave}-${today()}`, keyTot=()=>`${C.clave}-total`;
+async function cGet(k){try{const r=await fetch(`${C.servicio}/get/${C.espacio}/${k}`,{cache:'no-store'});if(r.status===404)return 0;if(!r.ok)return null;return (await r.json()).value??0}catch(e){return null}}
+async function cHit(k){try{const r=await fetch(`${C.servicio}/hit/${C.espacio}/${k}`,{cache:'no-store'});if(!r.ok)return null;return (await r.json()).value??null}catch(e){return null}}
+const fmt=n=>n.toLocaleString('es-EC');
+const mine=()=>+localStorage.getItem('fotoar-mine-'+today())||0;
+async function showCount(el){const n=await cGet(keyDay());const m=mine();
+  el.innerHTML=(n!=null?`<b>${fmt(n)}</b> ${n===1?'foto':'fotos'} hoy en el evento`:'')+(m?`<br><small style="color:var(--dim)">Tú llevas ${m}</small>`:'')}
+
+const params=new URLSearchParams(location.search);
+document.title=CFG.evento+' · Foto AR';
+
+// ---------- stand screen (?stand) ----------
+if(params.has('stand')){
+  $('start').hidden=true;$('stand').hidden=false;$('standEvt').textContent=CFG.evento;
+  const {default:qrcode}=await import('../qr/lib/qrcode.mjs');
+  const url=location.origin+location.pathname;const q=qrcode(0,'M');q.addData(url);q.make();
+  const n=q.getModuleCount(),c=document.createElement('canvas');c.width=c.height=n+8;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,n+8,n+8);x.fillStyle='#000';
+  for(let r=0;r<n;r++)for(let k=0;k<n;k++)if(q.isDark(r,k))x.fillRect(k+4,r+4,1,1);$('standQr').append(c);
+  let last=-1;
+  const tick=async()=>{const [d,t]=await Promise.all([cGet(keyDay()),cGet(keyTot())]);
+    if(d!=null){$('standNum').textContent=fmt(d);$('standLbl').textContent=d===1?'foto hoy':'fotos hoy';
+      if(last>=0&&d>last){$('standNum').animate([{transform:'scale(1.25)'},{transform:'scale(1)'}],{duration:500})}last=d}
+    if(t!=null)$('standTot').textContent=`${fmt(t)} en total`};
+  tick();setInterval(tick,5000);
+  document.addEventListener('click',()=>document.documentElement.requestFullscreen?.().catch(()=>{}));
+  throw 0; // stop here on the stand screen
+}
+
+$('evt').textContent=CFG.evento;
+showCount($('cnt1'));
+
+// ---------- three.js scene ----------
+const THREE=await import('three');
+const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
+const video=$('vid'),stage=$('stage'),glc=$('gl');
+const renderer=new THREE.WebGLRenderer({canvas:glc,alpha:true,antialias:true,preserveDrawingBuffer:true});
+renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.setClearColor(0,0);
+const scene=new THREE.Scene();
+const FOV=40,CAMZ=6,cam3=new THREE.PerspectiveCamera(FOV,W/H,0.1,100);cam3.position.set(0,0,CAMZ);
+scene.add(new THREE.HemisphereLight(0xffffff,0x445566,2.2));
+const sun=new THREE.DirectionalLight(0xffffff,2.2);sun.position.set(2,4,5);scene.add(sun);
+const holder=new THREE.Group();scene.add(holder);
+const visH=2*CAMZ*Math.tan(THREE.MathUtils.degToRad(FOV/2)); // world height visible at z=0
+const home={x:visH*0.1,y:-visH*0.16,s:CFG.escala||1,r:0};
+function reset(){holder.position.set(home.x,home.y,0);holder.scale.setScalar(home.s);holder.rotation.y=home.r}
+reset();
+let mixer=null,clips=[],ci=0,action=null;const clock=new THREE.Clock();
+$('frame').src=CFG.marco;
+const frameImg=new Image();frameImg.src=CFG.marco;
+
+let modelReady=new GLTFLoader().loadAsync(CFG.modelo).then(g=>{
+  const m=g.scene;const box=new THREE.Box3().setFromObject(m),size=box.getSize(new THREE.Vector3()),ctr=box.getCenter(new THREE.Vector3());
+  const k=(visH*0.32)/Math.max(size.y,size.x*0.8,1e-6);m.scale.setScalar(k);
+  m.position.set(-ctr.x*k,-box.min.y*k-visH*0.21,-ctr.z*k); // feet a bit below the holder's center
+  holder.add(m);
+  clips=g.animations||[];
+  if(clips.length){mixer=new THREE.AnimationMixer(m);const pref=['Idle','Wave','Dance'];ci=Math.max(0,clips.findIndex(c=>pref.includes(c.name)));play(ci)}
+  $('pose').hidden=clips.length<2;$('loading').hidden=true;
+}).catch(e=>{$('loading').textContent='No pude cargar el personaje ('+CFG.modelo+').';console.error(e)});
+function play(i){const a=mixer.clipAction(clips[i]);a.reset().fadeIn(.3).play();if(action&&action!==a)action.fadeOut(.3);action=a}
+$('pose').onclick=()=>{if(!mixer)return;ci=(ci+1)%clips.length;if(clips[ci].name==='Death')ci=(ci+1)%clips.length;play(ci)};
+
+// ---------- layout: a 9:16 stage that fits the screen ----------
+function layout(){
+  const vw=innerWidth,vh=innerHeight-92;let w=Math.min(vw,vh*9/16),h=w*16/9;
+  stage.style.width=w+'px';stage.style.height=h+'px';
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(w,h,false);
+}
+addEventListener('resize',layout);
+
+// ---------- camera ----------
+let stream=null,facing='user';
+async function openCam(){
+  stream?.getTracks().forEach(t=>t.stop());
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:1920},height:{ideal:1080}},audio:false})}
+  catch(e){$('cam').hidden=true;$('start').hidden=false;
+    $('err').textContent=e.name==='NotAllowedError'?'Necesito permiso para usar la cámara. Toca "Abrir cámara" y elige Permitir.':'No pude abrir la cámara ('+e.name+').';return false}
+  video.srcObject=stream;video.classList.toggle('mirror',facing==='user');try{await video.play()}catch(e){}
+  return true;
+}
+$('go').onclick=async()=>{$('err').textContent='';$('start').hidden=true;$('cam').hidden=false;layout();
+  if(await openCam()){requestAnimationFrame(loop);setTimeout(()=>$('tip').style.opacity=0,5000)}};
+$('flip').onclick=()=>{facing=facing==='user'?'environment':'user';openCam()};
+
+function loop(){if($('cam').hidden&&$('res').hidden)return;mixer?.update(clock.getDelta());renderer.render(scene,cam3);requestAnimationFrame(loop)}
+
+// ---------- gestures: 1 finger moves, 2 fingers scale + rotate, double tap resets ----------
+const pts=new Map();let g0=null,lastTap=0;
+const worldPerPx=()=>visH/stage.clientHeight;
+function two(){const [a,b]=[...pts.values()];return{d:Math.hypot(b.x-a.x,b.y-a.y),ang:Math.atan2(b.y-a.y,b.x-a.x),mx:(a.x+b.x)/2,my:(a.y+b.y)/2}}
+function begin(){g0={px:holder.position.x,py:holder.position.y,s:holder.scale.x,r:holder.rotation.y,p:[...pts.values()][0]&&{...[...pts.values()][0]},t:pts.size>=2?two():null}}
+stage.addEventListener('pointerdown',e=>{stage.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});begin();
+  if(pts.size===1){const now=Date.now();if(now-lastTap<300)reset();lastTap=now}});
+stage.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});const k=worldPerPx();
+  if(pts.size===1&&g0.p){const p=[...pts.values()][0];holder.position.x=g0.px+(p.x-g0.p.x)*k;holder.position.y=g0.py-(p.y-g0.p.y)*k}
+  else if(pts.size>=2&&g0.t){const t=two();holder.scale.setScalar(THREE.MathUtils.clamp(g0.s*t.d/Math.max(g0.t.d,1),0.15,6));
+    holder.rotation.y=g0.r+(t.ang-g0.t.ang)*1.5;holder.position.x=g0.px+(t.mx-g0.t.mx)*k;holder.position.y=g0.py-(t.my-g0.t.my)*k}});
+const up=e=>{pts.delete(e.pointerId);begin()};
+stage.addEventListener('pointerup',up);stage.addEventListener('pointercancel',up);
+stage.addEventListener('gesturestart',e=>e.preventDefault()); // stop Safari page zoom
+
+// ---------- take the photo ----------
+const out=document.createElement('canvas');out.width=W;out.height=H;
+let blob=null,objUrl=null;
+$('shot').onclick=async()=>{
+  if(!video.videoWidth)return;
+  const x=out.getContext('2d');x.fillStyle='#000';x.fillRect(0,0,W,H);
+  const vw=video.videoWidth,vh=video.videoHeight,s=Math.max(W/vw,H/vh),dw=vw*s,dh=vh*s;
+  x.save();if(facing==='user'){x.translate(W,0);x.scale(-1,1)}x.drawImage(video,(W-dw)/2,(H-dh)/2,dw,dh);x.restore();
+  // render the character at full photo size
+  const pr=renderer.getPixelRatio(),sz=renderer.getSize(new THREE.Vector2());
+  renderer.setPixelRatio(1);renderer.setSize(W,H,false);renderer.render(scene,cam3);x.drawImage(glc,0,0,W,H);
+  renderer.setPixelRatio(pr);renderer.setSize(sz.x,sz.y,false);renderer.render(scene,cam3);
+  if(frameImg.complete&&frameImg.naturalWidth)x.drawImage(frameImg,0,0,W,H);
+  $('flash').style.transition='none';$('flash').style.opacity=1;requestAnimationFrame(()=>{$('flash').style.transition='opacity .35s';$('flash').style.opacity=0});
+  blob=await new Promise(r=>out.toBlob(r,'image/jpeg',0.9));
+  if(objUrl)URL.revokeObjectURL(objUrl);objUrl=URL.createObjectURL(blob);
+  $('resImg').src=objUrl;$('save').href=objUrl;$('res').hidden=false;$('resCount').textContent='';
+  localStorage.setItem('fotoar-mine-'+today(),mine()+1);
+  const [d]=await Promise.all([cHit(keyDay()),cHit(keyTot())]);
+  if(d!=null)$('resCount').textContent=`¡Foto número ${fmt(d)} de hoy!`;
+};
+$('share').onclick=async()=>{
+  if(!blob)return;const f=new File([blob],'foto-ar.jpg',{type:'image/jpeg'});
+  if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f],text:CFG.textoCompartir})}catch(e){}}
+  else $('save').click();
+};
+$('again').onclick=()=>{$('res').hidden=true};
+</script>
+</body>
+</html>
