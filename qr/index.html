@@ -49,7 +49,7 @@ label.f{display:block;margin:10px 0 4px;color:var(--dim);font-size:14px}
 [hidden]{display:none!important}
 /* visitors: only the camera, full screen */
 body.vis{background:#000;overflow:hidden}
-body.vis header,body.vis nav,body.vis #vLib{display:none!important}
+body.vis header,body.vis nav,body.vis #vLib,body.vis #vCnt{display:none!important}
 body.vis main{padding:0;max-width:none}
 body.vis #stage{position:fixed;inset:0;width:100vw;height:100dvh;max-height:none;aspect-ratio:auto!important;border:0;border-radius:0;background:#000}
 body.vis #status{position:fixed;left:16px;right:16px;bottom:calc(96px + env(safe-area-inset-bottom));z-index:5;text-align:center;color:#fff;text-shadow:0 1px 4px #000;margin:0}
@@ -61,9 +61,9 @@ body.vis #snd{background:rgba(6,18,31,.7);backdrop-filter:blur(6px)}
 <script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/addons/"}}</script>
 </head>
 <body>
-<header><h1>QR AR</h1><a href="./" id="dlink">Salir del editor</a><small style="color:var(--dim);margin-left:auto">versión 10</small></header>
+<header><h1>QR AR</h1><a href="./" id="dlink">Salir del editor</a><small style="color:var(--dim);margin-left:auto">versión 11</small></header>
 <main>
-<nav id="nav" hidden><button id="tabScan" class="on">Escanear</button><button id="tabLib">Mis contenidos</button></nav>
+<nav id="nav" hidden><button id="tabScan" class="on">Escanear</button><button id="tabLib">Mis contenidos</button><button id="tabCnt">Contador</button></nav>
 
 <section id="vScan">
   <div id="stage">
@@ -79,6 +79,16 @@ body.vis #snd{background:rgba(6,18,31,.7);backdrop-filter:blur(6px)}
   <div class="row"><button class="pri" id="camBtn" style="flex:1">Activar cámara</button><button id="snd" hidden>Activar sonido</button></div>
 </section>
 
+<section id="vCnt" hidden>
+  <div class="card" style="text-align:center">
+    <h2>Fotos tomadas</h2>
+    <div id="cntDay" style="font:700 72px/1 'Chakra Petch',sans-serif;color:var(--acc);margin:10px 0 4px">…</div>
+    <div style="font:700 20px 'Chakra Petch',sans-serif">hoy</div>
+    <p id="cntTot" style="color:var(--dim);margin:10px 0 0"></p>
+    <p style="color:var(--dim);font-size:14px;margin:12px 0 0">Cuenta las fotos que la gente toma con el botón "Tómate una foto". Se actualiza solo cada 5 segundos.</p>
+    <div class="row"><a class="btn pri" href="../foto/?stand" target="_blank" style="flex:1;text-decoration:none;min-height:46px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-weight:600">Abrir pantalla grande para el stand</a></div>
+  </div>
+</section>
 <section id="vLib" hidden>
   <div class="card">
     <h2>Nuevo contenido</h2>
@@ -192,8 +202,20 @@ async function unpublish(it){
 function owner(){return new URLSearchParams(location.search).has('editar')}
 document.body.classList.toggle('vis',!owner());$('nav').hidden=!owner();$('dlink').hidden=!owner();
 // ---------- tabs ----------
-function tab(lib){if(lib&&!owner())lib=false;$('vLib').hidden=!lib;$('vScan').hidden=lib;$('tabLib').classList.toggle('on',lib);$('tabScan').classList.toggle('on',!lib);if(lib)renderList()}
-$('tabScan').onclick=()=>tab(false);$('tabLib').onclick=()=>tab(true);
+function tab(v){if(v===true)v='lib';if(!v||!owner())v='scan';
+  $('vLib').hidden=v!=='lib';$('vCnt').hidden=v!=='cnt';$('vScan').hidden=v!=='scan';
+  $('tabLib').classList.toggle('on',v==='lib');$('tabScan').classList.toggle('on',v==='scan');$('tabCnt').classList.toggle('on',v==='cnt');
+  if(v==='lib')renderList();clearInterval(cntTimer);if(v==='cnt'){if(running)stopCam();showCnt();cntTimer=setInterval(showCnt,5000)}}
+$('tabScan').onclick=()=>tab('scan');$('tabLib').onclick=()=>tab('lib');$('tabCnt').onclick=()=>tab('cnt');
+// photo counter (same Abacus counter the photo page uses)
+let cntTimer=0;
+async function showCnt(){
+  const C=(await import('../foto/config.js')).default.contador,d=new Date(),day=d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0');
+  const get=async k=>{try{const r=await fetch(`${C.servicio}/get/${C.espacio}/${C.clave}-${k}`,{cache:'no-store'});if(r.status===404)return 0;return r.ok?(await r.json()).value??0:null}catch(e){return null}};
+  const [a,b]=await Promise.all([get(day),get('total')]);
+  $('cntDay').textContent=a==null?'—':a.toLocaleString('es-EC');
+  $('cntTot').textContent=a==null?'No pude conectar con el contador. Revisa tu internet.':`${(b||0).toLocaleString('es-EC')} en total`;
+}
 
 // ---------- library UI ----------
 let newType='image';
